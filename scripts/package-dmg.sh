@@ -12,6 +12,15 @@ if [[ ! -d "$APP_PATH" ]]; then
 fi
 
 PLIST="$APP_PATH/Contents/Info.plist"
+if [[ ! -f "$PLIST" ]]; then
+    echo "error: Info.plist not found: $PLIST" >&2
+    exit 1
+fi
+BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$PLIST")
+if [[ "$BUNDLE_ID" != "com.ryoyayahagi.Autokoe" ]]; then
+    echo "error: unexpected CFBundleIdentifier: $BUNDLE_ID (expected com.ryoyayahagi.Autokoe)" >&2
+    exit 1
+fi
 VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST")
 BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")
 
@@ -24,7 +33,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 ditto "$APP_PATH" "$STAGE/Autokoe.app"
 cp "$REPO_ROOT/LICENSE" "$STAGE/LICENSE.txt"
 cp "$REPO_ROOT/NOTICE" "$STAGE/NOTICE.txt"
-DISTRIBUTION="${VOICEINK_DISTRIBUTION_DIR:-$OUTPUT_DIR/distribution}"
+DISTRIBUTION="${AUTOKOE_DISTRIBUTION_DIR:-${VOICEINK_DISTRIBUTION_DIR:-$OUTPUT_DIR/distribution}}"
 for required in Licenses CorrespondingSource.tar.gz DEPENDENCIES.json LOCAL_HAAS_RUNTIME.json LOCAL_HAAS_REQUIREMENTS.txt 第三者ソフトウェアの告知.md ソースの利用方法.md SHA256SUMS; do
     if [[ ! -e "$DISTRIBUTION/$required" ]]; then
         echo "error: distribution support missing: $required (run scripts/prepare-distribution.py)" >&2
@@ -52,8 +61,9 @@ rm -f "$VERSIONED" "$STABLE"
 
 hdiutil create -quiet -volname "Autokoe" -srcfolder "$STAGE" -ov -format UDZO "$VERSIONED"
 
-if [[ -n "${VOICEINK_DMG_SIGN_IDENTITY:-}" ]]; then
-    codesign --force --timestamp --sign "$VOICEINK_DMG_SIGN_IDENTITY" "$VERSIONED" >/dev/null
+DMG_SIGN_IDENTITY="${AUTOKOE_DMG_SIGN_IDENTITY:-${VOICEINK_DMG_SIGN_IDENTITY:-}}"
+if [[ -n "$DMG_SIGN_IDENTITY" ]]; then
+    codesign --force --timestamp --sign "$DMG_SIGN_IDENTITY" "$VERSIONED" >/dev/null
 fi
 
 # Stable filename for sharing the latest locally packaged build.

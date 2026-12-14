@@ -247,6 +247,17 @@ struct SettingsView: View {
             Section("Diagnostics") {
                 DiagnosticsSettingsView()
             }
+
+            Section("About & License") {
+                let shortVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown"
+                let buildVersion = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+                LabeledContent("Version", value: buildVersion.isEmpty ? shortVersion : "\(shortVersion) (\(buildVersion))")
+                LabeledContent("License", value: "GNU GPL-3.0")
+                Text("Copyright (C) 2026 RyoyaYahagi. Derived from Beingpax/VoiceInk.")
+                    .settingsDescription()
+                Link("Source Code (GitHub)", destination: URL(string: "https://github.com/RyoyaYahagi/Autokoe")!)
+                Link("Check for Updates (Releases)", destination: URL(string: "https://github.com/RyoyaYahagi/Autokoe/releases")!)
+            }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)

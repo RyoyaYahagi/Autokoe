@@ -61,7 +61,7 @@ def build(root, checkouts, cache, output, app, extra_sources=None):
     cache.mkdir(parents=True, exist_ok=True)
     output.mkdir(parents=True, exist_ok=True)
     records = []
-    with tempfile.TemporaryDirectory(prefix='voiceink-source-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='autokoe-source-') as temporary:
         stage = Path(temporary)
         sources = stage / 'Sources'
         sources.mkdir()
@@ -70,8 +70,8 @@ def build(root, checkouts, cache, output, app, extra_sources=None):
             shutil.rmtree(licenses)
         licenses.mkdir()
         app_sha = git(root, 'rev-parse', 'HEAD')
-        export_tree(root, sources / 'VoiceInk', app_sha)
-        components = [('VoiceInk', root, 'https://github.com/RyoyaYahagi/VoiceInk', app_sha, False)]
+        export_tree(root, sources / 'Autokoe', app_sha)
+        components = [('Autokoe', root, 'https://github.com/RyoyaYahagi/Autokoe', app_sha, False)]
         directories = {p.name.lower(): p for p in checkouts.iterdir() if p.is_dir()}
         for pin in pins:
             name = pin['identity']
@@ -85,9 +85,14 @@ def build(root, checkouts, cache, output, app, extra_sources=None):
         for name, info in catalog.items():
             if info.get('license_only'):
                 continue
+            is_cached = name not in extra_sources
             repo = extra_sources.get(name, cache / name)
             if not repo.exists():
                 subprocess.run(['git', 'clone', '--filter=blob:none', '--no-checkout', info['url'], str(repo)], check=True)
+                subprocess.run(['git', '-C', str(repo), 'checkout', '--detach', info['revision']], check=True)
+                subprocess.run(['git', '-C', str(repo), 'submodule', 'update', '--init', '--recursive'], check=True)
+            elif is_cached and git(repo, 'rev-parse', 'HEAD') != info['revision']:
+                subprocess.run(['git', '-C', str(repo), 'fetch', '--filter=blob:none', 'origin'], check=True)
                 subprocess.run(['git', '-C', str(repo), 'checkout', '--detach', info['revision']], check=True)
                 subprocess.run(['git', '-C', str(repo), 'submodule', 'update', '--init', '--recursive'], check=True)
             if git(repo, 'rev-parse', 'HEAD') != info['revision']:
@@ -97,10 +102,8 @@ def build(root, checkouts, cache, output, app, extra_sources=None):
             if git(repo, 'status', '--porcelain', '--untracked-files=no'):
                 raise RuntimeError('Modified dependency checkout: ' + name)
             target = sources / name
-            # Sparkle's test resources embed unsigned/obsolete apps, DMGs and installers.
-            # They are not used to build the distributed library or VoiceInk.
-            excluded = ['Tests/Resources'] if name == 'sparkle' else []
-            if name != 'VoiceInk':
+            excluded = []
+            if name != 'Autokoe':
                 export_tree(repo, target, revision, excluded=excluded)
             if cargo:
                 vendor = cache / (name + '-cargo-vendor')
@@ -111,7 +114,6 @@ def build(root, checkouts, cache, output, app, extra_sources=None):
             notice_paths = []
             for path in sorted(target.rglob('*')):
                 if path.is_file() and not path.is_symlink() and notice_file(path):
-                    # Preserve upstream text verbatim; only the surrounding index is Japanese.
                     try:
                         path.read_text(encoding='utf-8')
                     except (UnicodeError, OSError):
@@ -125,21 +127,44 @@ def build(root, checkouts, cache, output, app, extra_sources=None):
                 raise RuntimeError('No license or notice files found: ' + name)
             records.append(dict(name=name, source=url, revision=revision, notices=notice_paths, omitted_test_fixtures=excluded))
         runtime = app / 'Contents/Resources/LocalHaas'
-        if not (runtime / 'runtime.json').exists():
-            raise RuntimeError('Bundled HaaS runtime missing from distribution')
+        for required_runtime in (runtime / 'runtime.json', runtime / 'requirements.txt', runtime / 'Licenses'):
+            if not required_runtime.exists():
+                raise RuntimeError(f'Bundled HaaS runtime item missing from distribution: {required_runtime.name}')
         shutil.copytree(runtime / 'Licenses', licenses / 'local-haas-runtime', dirs_exist_ok=True)
         shutil.copy2(runtime / 'runtime.json', output / 'LOCAL_HAAS_RUNTIME.json')
         shutil.copy2(runtime / 'requirements.txt', output / 'LOCAL_HAAS_REQUIREMENTS.txt')
-        for path in (runtime / 'python').rglob('*'):
-            if path.is_file() and notice_file(path):
-                target = licenses / 'local-haas-runtime' / path.relative_to(runtime)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(path, target)
+        python_dir = runtime / 'python'
+        if python_dir.is_dir():
+            for path in sorted(python_dir.rglob('*')):
+                if path.is_file() and not path.is_symlink() and notice_file(path):
+                    try:
+                        path.read_text(encoding='utf-8')
+                    except (UnicodeError, OSError):
+                        continue
+                    target = licenses / 'local-haas-runtime' / path.relative_to(runtime)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(path, target)
         manifest = dict(app_revision=app_sha, components=records,
             excluded_models=['HaaS-ja', 'Horizon'], platform='Apple Silicon / macOS 15+')
-        (output / 'DEPENDENCIES.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+'\n')
+        (output / 'DEPENDENCIES.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
         (stage / 'DEPENDENCIES.json').write_text((output / 'DEPENDENCIES.json').read_text())
-        instructions = '''# 対応ソースとビルド手順\n\nSources/VoiceInkがこの配布のアプリ本体、他のディレクトリが依存物の固定ソースです。\n各リビジョンはDEPENDENCIES.jsonに記録しています。Swiftのサブモジュールも含みます。\nSparkleのTests/Resourcesにある既成のテスト用アプリ・インストーラー等は、配布アプリのビルドに不要なため除外します。\nこのテスト用配布物はDEPENDENCIES.jsonのSparkleの出所とリビジョンから入手できます。\nライブラリ本体、ビルド手順、テストのソースコード、ライセンス原文は保持します。\n\nアプリのビルドはSources/VoiceInk/README.mdとBUILDING.mdを参照してください。\nXcode・macOS SDK・署名用証明書は別途用意します。個人の秘密鍵は含めません。\n\nネイティブ依存物:\n- Sources/transcribe: TRANSCRIBE_XCFRAMEWORK_SLICES=macos ./scripts/ci/build_xcframework.sh\n- Sources/nemo: ./build-xcframework.sh。Rustターゲットの導入は同スクリプトを参照します。\nCargo.lockに従うRust依存ソースは各ディレクトリのvendorへ収録し、.cargo/config.tomlで参照します。\nSPMラッパーの元のバイナリURL・チェックサムはPackage.swiftに残っています。\n再生成したXCFrameworkを使う場合は、対応するbinaryTargetをローカルパスへ変更します。\nほかのSwift依存物はSources以下のPackage.swiftとロック済みリビジョンを参照してください。\n\nHaaS/Horizonの実行環境はアプリに同梱し、モデルは初回に取得します。\n各プロジェクトのライセンス・著作権表示は元のソースとDMGのLicensesに保持しています。\n'''
+        instructions = """# 対応ソースとビルド手順
+
+Sources/Autokoeがこの配布のアプリ本体、他のディレクトリが依存物の固定ソースです。
+各リビジョンはDEPENDENCIES.jsonに記録しています。Swiftのサブモジュールも含みます。
+
+アプリのビルドはSources/Autokoe/README.mdとSources/Autokoe/BUILDING.mdを参照してください。
+Xcode・macOS SDK・署名用証明書は別途用意します。個人の秘密鍵は含めません。
+
+ネイティブ依存物:
+- Sources/speech: HaaS-jaローカル実行環境（speech.cpp）のビルドに使用します。手順はSources/Autokoe/scripts/prepare-local-haas-runtime.pyを参照してください。
+
+ほかのSwift依存物はSources以下のPackage.swiftとロック済みリビジョンを参照してください。
+
+HaaS/Horizonの実行環境はアプリに同梱し、モデルは初回に取得します。
+同梱Python実行環境の構成はLOCAL_HAAS_RUNTIME.jsonとLOCAL_HAAS_REQUIREMENTS.txtに記録しています。
+各プロジェクトのライセンス・著作権表示は元のソースとDMGのLicensesに保持しています。
+"""
         (stage / 'ソースの利用方法.md').write_text(instructions)
         archive = output / 'CorrespondingSource.tar.gz'
         with tarfile.open(archive, 'w:gz') as tar:
@@ -150,11 +175,11 @@ def build(root, checkouts, cache, output, app, extra_sources=None):
             '対応ソースは同梱のCorrespondingSource.tar.gzにあります。',
             'HaaS/Horizonの実行環境を同梱し、モデルは初回に取得します。\n']
         for record in records:
-            text += ['## '+record['name'], '出所: '+record['source'], 'リビジョン: `'+record['revision']+'`',
-                     '原文: '+', '.join('`Licenses/'+p+'`' for p in record['notices'])+'\n']
+            text += ['## ' + record['name'], '出所: ' + record['source'], 'リビジョン: `' + record['revision'] + '`',
+                     '原文: ' + ', '.join('`Licenses/' + p + '`' for p in record['notices']) + '\n']
         runtime_notices = sorted(
             str(p.relative_to(licenses))
-            for p in (licenses / 'local-haas-runtime').iterdir()
+            for p in (licenses / 'local-haas-runtime').rglob('*')
             if p.is_file()
         )
         text += [
@@ -163,12 +188,12 @@ def build(root, checkouts, cache, output, app, extra_sources=None):
             'GGUF量子化版: sakasegawa (https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF, Apache-2.0)',
             'Horizon: Horizon Labs (https://huggingface.co/Horizon-Labs/punctuation-restoration-small, Apache-2.0; '
             '基盤モデル mmBERT-small, MIT)',
-            '原文: '+', '.join('`Licenses/'+p+'`' for p in runtime_notices)+'\n',
+            '原文: ' + ', '.join('`Licenses/' + p + '`' for p in runtime_notices) + '\n',
         ]
-        (output / '第三者ソフトウェアの告知.md').write_text('\n\n'.join(text)+'\n')
+        (output / '第三者ソフトウェアの告知.md').write_text('\n\n'.join(text) + '\n')
         (output / 'ソースの利用方法.md').write_text(instructions)
         hashes = {str(p.relative_to(output)): sha256(p) for p in output.rglob('*') if p.is_file() and p.name != 'SHA256SUMS'}
-        (output / 'SHA256SUMS').write_text(''.join(value+'  '+name+'\n' for name, value in sorted(hashes.items())))
+        (output / 'SHA256SUMS').write_text(''.join(value + '  ' + name + '\n' for name, value in sorted(hashes.items())))
         print('Prepared', len(records), 'components;', sum(len(r['notices']) for r in records), 'notice files')
 
 

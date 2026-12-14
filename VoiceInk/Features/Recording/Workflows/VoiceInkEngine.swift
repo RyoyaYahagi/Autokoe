@@ -275,6 +275,25 @@ class VoiceInkEngine: NSObject, ObservableObject {
             return false
         }
 
+        if !LocalHaasRuntime.shared.isReady {
+            await LocalHaasRuntime.shared.refreshStatus()
+        }
+        if !LocalHaasRuntime.shared.isReady {
+            await failRecordingPreflight(
+                title: String(localized: "Local transcription model is not ready. Open Settings to download it."),
+                actionLabel: String(localized: "Open Settings"),
+                action: {
+                    NotificationCenter.default.post(
+                        name: .navigateToDestination,
+                        object: nil,
+                        userInfo: ["destination": "Settings"]
+                    )
+                    NotificationCenter.default.post(name: .showMainWindowRequested, object: nil)
+                }
+            )
+            return false
+        }
+
         return true
     }
 
