@@ -8,6 +8,7 @@ extension Notification.Name {
     static let didChangeModel = Notification.Name("didChangeModel")
     static let navigateToDestination = Notification.Name("navigateToDestination")
     static let showMainWindowRequested = Notification.Name("showMainWindowRequested")
+    static let openSettingsRequested = Notification.Name("openSettingsRequested")
     static let transcriptionCreated = Notification.Name("transcriptionCreated")
     static let transcriptionCompleted = Notification.Name("transcriptionCompleted")
     static let transcriptionDeleted = Notification.Name("transcriptionDeleted")

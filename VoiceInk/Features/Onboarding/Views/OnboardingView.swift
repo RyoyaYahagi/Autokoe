@@ -63,7 +63,7 @@ struct OnboardingView: View {
             .padding(.bottom, 26)
             .allowsHitTesting(false)
         }
-        .frame(minWidth: 820, minHeight: 680)
+        .frame(minWidth: AppWindowLayout.minWidth, minHeight: AppWindowLayout.minimumHeight)
         .overlay(alignment: .topTrailing) {
             if coordinator.stage == .model && coordinator.requiredPermissionsGranted {
                 Button("Skip") {

@@ -4,9 +4,11 @@ import SwiftUI
 
 @MainActor
 struct SettingsView: View {
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var menuBarManager: MenuBarManager
     @EnvironmentObject private var recordingShortcutManager: RecordingShortcutManager
     @EnvironmentObject private var recorderUIManager: RecorderUIManager
+    @EnvironmentObject private var settingsNavigation: SettingsNavigation
     @ObservedObject private var launchAtLoginManager = LaunchAtLoginManager.shared
     @AppStorage(OnboardingSettings.completedV2Key) private var hasCompletedOnboardingV2 = true
     @AppStorage("restoreClipboardAfterPaste") private var restoreClipboardAfterPaste = true
@@ -25,15 +27,133 @@ struct SettingsView: View {
     @State private var isRestoreClipboardExpanded = false
 
     var body: some View {
+        TabView(selection: $settingsNavigation.selectedTab) {
+            generalTab
+                .tabItem {
+                    Label("General", systemImage: "gearshape")
+                }
+                .tag(SettingsTab.general)
+
+            transcriptionTab
+                .tabItem {
+                    Label("Transcription", systemImage: "waveform")
+                }
+                .tag(SettingsTab.transcription)
+
+            audioTab
+                .tabItem {
+                    Label("Audio", systemImage: "mic")
+                }
+                .tag(SettingsTab.audio)
+
+            shortcutsTab
+                .tabItem {
+                    Label("Shortcuts", systemImage: "command")
+                }
+                .tag(SettingsTab.shortcuts)
+
+            advancedTab
+                .tabItem {
+                    Label("Advanced", systemImage: "slider.horizontal.3")
+                }
+                .tag(SettingsTab.advanced)
+        }
+        .frame(width: 580, height: 480)
+        .alert("Reset Onboarding", isPresented: $showResetOnboardingAlert) {
+            Button("Cancel", role: .cancel) {}
+            Button("Reset", role: .destructive) {
+                DispatchQueue.main.async {
+                    hasCompletedOnboardingV2 = false
+                    dismiss()
+                    NotificationCenter.default.post(name: .showMainWindowRequested, object: nil)
+                }
+            }
+        } message: {
+            Text("You'll see the introduction screens again the next time you launch the app.")
+        }
+        .alert("Restart Autokoe to Apply Language", isPresented: $showLanguageRestartAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your language change will take full effect after you quit and reopen Autokoe.")
+        }
+    }
+
+    private var generalTab: some View {
+        Form {
+            Section("Interface") {
+                Picker("Appearance", selection: $appAppearancePreference) {
+                    ForEach(AppAppearancePreference.allCases) { preference in
+                        Text(preference.displayName).tag(preference)
+                    }
+                }
+                .pickerStyle(.menu)
+                .onChange(of: appAppearancePreference) { _, newValue in
+                    newValue.apply()
+                }
+
+                Picker("Language", selection: $appLanguagePreference) {
+                    ForEach(AppLanguagePreference.availableOptions) { option in
+                        Text(option.displayName).tag(option.id)
+                    }
+                }
+                .pickerStyle(.menu)
+                .onChange(of: appLanguagePreference) { oldValue, newValue in
+                    guard oldValue != newValue else { return }
+                    let normalizedValue = AppLanguagePreference.normalizedRawValue(newValue)
+                    if normalizedValue != newValue {
+                        appLanguagePreference = normalizedValue
+                        return
+                    }
+                    AppLanguagePreference.apply(rawValue: normalizedValue)
+                    showLanguageRestartAlert = true
+                }
+
+                Picker("Recorder Style", selection: $recorderUIManager.recorderPanelStyle) {
+                    ForEach(RecorderPanelStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+
+            Section("General") {
+                Toggle("Hide Dock Icon", isOn: $menuBarManager.isMenuBarOnly)
+
+                Toggle(
+                    String(localized: "Launch at Login"),
+                    isOn: Binding(
+                        get: { launchAtLoginManager.isEnabled },
+                        set: { launchAtLoginManager.setEnabled($0) }
+                    )
+                )
+                .disabled(launchAtLoginManager.isUpdating)
+
+                Button("Reset Onboarding") {
+                    showResetOnboardingAlert = true
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var transcriptionTab: some View {
         Form {
             Section("Local Transcription") {
                 LocalHaasSetupCard()
             }
+        }
+        .formStyle(.grouped)
+    }
 
+    private var audioTab: some View {
+        Form {
             AudioSetupView(embeddedInForm: true)
+        }
+        .formStyle(.grouped)
+    }
 
-            ForkSettingsSections()
-
+    private var shortcutsTab: some View {
+        Form {
             Section {
                 LabeledContent("Primary Shortcut") {
                     HStack(spacing: 8) {
@@ -184,59 +304,13 @@ struct SettingsView: View {
                     PasteMethod.setCurrent(method)
                 }
             }
+        }
+        .formStyle(.grouped)
+    }
 
-            Section("Interface") {
-                Picker("Appearance", selection: $appAppearancePreference) {
-                    ForEach(AppAppearancePreference.allCases) { preference in
-                        Text(preference.displayName).tag(preference)
-                    }
-                }
-                .pickerStyle(.menu)
-                .onChange(of: appAppearancePreference) { _, newValue in
-                    newValue.apply()
-                }
-
-                Picker("Language", selection: $appLanguagePreference) {
-                    ForEach(AppLanguagePreference.availableOptions) { option in
-                        Text(option.displayName).tag(option.id)
-                    }
-                }
-                .pickerStyle(.menu)
-                .onChange(of: appLanguagePreference) { oldValue, newValue in
-                    guard oldValue != newValue else { return }
-                    let normalizedValue = AppLanguagePreference.normalizedRawValue(newValue)
-                    if normalizedValue != newValue {
-                        appLanguagePreference = normalizedValue
-                        return
-                    }
-                    AppLanguagePreference.apply(rawValue: normalizedValue)
-                    showLanguageRestartAlert = true
-                }
-
-                Picker("Recorder Style", selection: $recorderUIManager.recorderPanelStyle) {
-                    ForEach(RecorderPanelStyle.allCases) { style in
-                        Text(style.displayName).tag(style)
-                    }
-                }
-                .pickerStyle(.menu)
-            }
-
-            Section("General") {
-                Toggle("Hide Dock Icon", isOn: $menuBarManager.isMenuBarOnly)
-
-                Toggle(
-                    String(localized: "Launch at Login"),
-                    isOn: Binding(
-                        get: { launchAtLoginManager.isEnabled },
-                        set: { launchAtLoginManager.setEnabled($0) }
-                    )
-                )
-                .disabled(launchAtLoginManager.isUpdating)
-
-                Button("Reset Onboarding") {
-                    showResetOnboardingAlert = true
-                }
-            }
+    private var advancedTab: some View {
+        Form {
+            ForkSettingsSections()
 
             SettingsBackupSection(
                 recordingShortcutManager: recordingShortcutManager,
@@ -249,22 +323,6 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .alert("Reset Onboarding", isPresented: $showResetOnboardingAlert) {
-            Button("Cancel", role: .cancel) {}
-            Button("Reset", role: .destructive) {
-                DispatchQueue.main.async {
-                    hasCompletedOnboardingV2 = false
-                }
-            }
-        } message: {
-            Text("You'll see the introduction screens again the next time you launch the app.")
-        }
-        .alert("Restart Autokoe to Apply Language", isPresented: $showLanguageRestartAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Your language change will take full effect after you quit and reopen Autokoe.")
-        }
     }
 
     private static let defaultCancelRecordingShortcut = Shortcut.key(

@@ -110,7 +110,7 @@ struct MenuBarView: View {
             Divider()
 
             Button("Settings") {
-                showMainWindowAndNavigate(to: "Settings")
+                SettingsNavigation.shared.open(.general)
             }
             .keyboardShortcut(",", modifiers: .command)
 
@@ -133,8 +133,4 @@ struct MenuBarView: View {
         }
     }
 
-    private func showMainWindowAndNavigate(to destination: String) {
-        mainWindowNavigation.navigate(to: destination)
-        showMainWindow()
-    }
 }

@@ -2,7 +2,7 @@ import Foundation
 import NaturalLanguage
 import os
 
-/// An immutable vocabulary snapshot for a transcription or enhancement request.
+/// An immutable vocabulary snapshot for a transcription request.
 struct RecordingVocabulary: Sendable {
     private static let logger = Logger(subsystem: "com.ryoyayahagi.autokoe", category: "VocabularyCorrection")
 
@@ -41,22 +41,6 @@ struct RecordingVocabulary: Sendable {
             guard !term.isEmpty, seen.insert(key).inserted else { return nil }
             return term
         }
-    }
-
-    var enhancementSection: String {
-        guard !terms.isEmpty else { return "" }
-        let entries = terms.map {
-            $0.replacingOccurrences(of: "&", with: "&amp;")
-                .replacingOccurrences(of: "<", with: "&lt;")
-                .replacingOccurrences(of: ">", with: "&gt;")
-        }.joined(separator: "\n")
-        return """
-        Use these entries as preferred spellings for clearly matching words, names, and phonetic transcription mistakes.
-        <CUSTOM_VOCABULARY>
-        Important Vocabulary:
-        \(entries)
-        </CUSTOM_VOCABULARY>
-        """
     }
 
     /// Correct the final model output off the main actor using this run's prepared terms.

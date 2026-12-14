@@ -264,12 +264,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
                 title: String(localized: "No transcription model selected"),
                 actionLabel: String(localized: "Open Settings"),
                 action: {
-                    NotificationCenter.default.post(
-                        name: .navigateToDestination,
-                        object: nil,
-                        userInfo: ["destination": "Settings"]
-                    )
-                    NotificationCenter.default.post(name: .showMainWindowRequested, object: nil)
+                    SettingsNavigation.shared.open(.transcription)
                 }
             )
             return false

@@ -21,12 +21,7 @@ struct AudioInputFailurePresentation {
             title: title,
             actionLabel: String(localized: "Audio Settings"),
             action: {
-                NotificationCenter.default.post(
-                    name: .navigateToDestination,
-                    object: nil,
-                    userInfo: ["destination": "Settings"]
-                )
-                NotificationCenter.default.post(name: .showMainWindowRequested, object: nil)
+                SettingsNavigation.shared.open(.audio)
             }
         )
     }
@@ -43,7 +38,7 @@ struct AudioInputFailurePresentation {
     private static let logger = Logger(subsystem: "com.ryoyayahagi.autokoe", category: "AudioInputFailure")
 
     private static func restartCoreAudio() {
-        let prompt = String(localized: "VoiceInk needs to restart macOS audio. Sound in all apps will cut out for a moment.")
+        let prompt = String(localized: "Autokoe needs to restart macOS audio. Sound in all apps will cut out for a moment.")
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         let process = Process()

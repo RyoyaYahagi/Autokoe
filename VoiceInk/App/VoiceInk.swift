@@ -15,6 +15,7 @@ struct VoiceInkApp: App {
     @StateObject private var recordingShortcutManager: RecordingShortcutManager
     @StateObject private var menuBarManager: MenuBarManager
     @StateObject private var mainWindowNavigation = MainWindowNavigation.shared
+    @StateObject private var settingsNavigation = SettingsNavigation.shared
     @AppStorage(OnboardingSettings.completedV2Key) private var hasCompletedOnboardingV2 = false
     @State private var showMenuBarIcon = true
     @State private var didShowLaunchReminders = false
@@ -131,6 +132,12 @@ struct VoiceInkApp: App {
         Task { @MainActor in
             await statsMigrationTask?.value
             TranscriptionAutoCleanupService.shared.startMonitoring(modelContext: mainContext)
+            if !UserDefaults.standard.bool(forKey: CleanupSettingsKeys.isTranscriptionCleanupEnabled)
+                && UserDefaults.standard.bool(forKey: CleanupSettingsKeys.isAudioCleanupEnabled)
+            {
+                await AudioCleanupManager.shared.runAutomaticCleanupIfNeeded(modelContext: mainContext)
+                AudioCleanupManager.shared.startAutomaticCleanup(modelContext: mainContext)
+            }
         }
     }
 
@@ -235,26 +242,12 @@ struct VoiceInkApp: App {
                         .modelContainer(container)
                         .onAppear {
                             showLaunchRemindersIfNeeded()
-
-                            // Run due audio-only cleanup and schedule future checks when transcript cleanup is not managing retention.
-                            if !UserDefaults.standard.bool(forKey: CleanupSettingsKeys.isTranscriptionCleanupEnabled)
-                                && UserDefaults.standard.bool(forKey: CleanupSettingsKeys.isAudioCleanupEnabled)
-                            {
-                                Task {
-                                    await audioCleanupManager.runAutomaticCleanupIfNeeded(
-                                        modelContext: container.mainContext)
-                                }
-                                audioCleanupManager.startAutomaticCleanup(modelContext: container.mainContext)
-                            }
                         }
                         .background(
                             WindowAccessor { window in
                                 WindowManager.shared.configureWindow(window)
                             }
                         )
-                        .onDisappear {
-                            audioCleanupManager.stopAutomaticCleanup()
-                        }
                 } else {
                     OnboardingView(hasCompletedOnboardingV2: $hasCompletedOnboardingV2)
                         .environmentObject(transcriptionModelManager)
@@ -267,11 +260,21 @@ struct VoiceInkApp: App {
                 }
             }
         }
-        .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unified)
         .defaultSize(width: AppWindowLayout.width, height: AppWindowLayout.minimumHeight)
         .windowResizability(.contentSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
+        }
+
+        Settings {
+            SettingsView()
+                .environmentObject(menuBarManager)
+                .environmentObject(recordingShortcutManager)
+                .environmentObject(recorderUIManager)
+                .environmentObject(transcriptionModelManager)
+                .environmentObject(settingsNavigation)
+                .modelContainer(container)
         }
 
         MenuBarExtra(isInserted: $showMenuBarIcon) {
@@ -327,6 +330,7 @@ struct VoiceInkApp: App {
 
 private struct MainWindowRequestBridge: View {
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
     let menuBarManager: MenuBarManager
 
     var body: some View {
@@ -344,6 +348,10 @@ private struct MainWindowRequestBridge: View {
                     openWindow(id: AppWindowID.main)
                     WindowManager.shared.showMainWindow()
                 }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .openSettingsRequested)) { _ in
+                menuBarManager.activateForPresentedWindow()
+                openSettings()
             }
     }
 }

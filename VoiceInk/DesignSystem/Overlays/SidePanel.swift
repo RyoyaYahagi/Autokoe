@@ -33,7 +33,7 @@ struct SidePanel<PanelContent: View>: ViewModifier {
             .background(SidePanelBackground())
             .overlay(SidePanelEdgeSeparator(), alignment: .leading)
             .overlay(SidePanelOuterSeparator(), alignment: .trailing)
-            .ignoresSafeArea()
+            .ignoresSafeArea(.container, edges: .bottom)
     }
 
     func body(content: Content) -> some View {
@@ -87,7 +87,7 @@ private struct SidePanelOuterSeparator: View {
 extension View {
     func sidePanel<Content: View>(
         isPresented: Binding<Bool>,
-        width: CGFloat = 400,
+        width: CGFloat = 360,
         dismissOnExitCommand: Bool = true,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
