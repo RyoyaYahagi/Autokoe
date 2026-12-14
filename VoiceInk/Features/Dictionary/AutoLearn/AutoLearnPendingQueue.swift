@@ -2,7 +2,7 @@ import Foundation
 import OSLog
 
 actor AutoLearnPendingQueue {
-    private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "AutoLearnQueue")
+    private let logger = Logger(subsystem: "com.ryoyayahagi.autokoe", category: "AutoLearnQueue")
     private enum ReviewStatus: String, Codable {
         case pending
         case reviewing

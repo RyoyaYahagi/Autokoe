@@ -70,7 +70,7 @@ enum UserSessionInputPolicy {
 
         private let state = OSAllocatedUnfairLock(initialState: State())
         private let resyncQueue = DispatchQueue(
-            label: "com.prakashjoshipax.voiceink.session-policy-resync",
+            label: "com.ryoyayahagi.autokoe.session-policy-resync",
             qos: .utility
         )
         private let workspaceCenter = NSWorkspace.shared.notificationCenter

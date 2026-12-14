@@ -18,7 +18,7 @@ enum AudioInputMode: String, CaseIterable {
 }
 
 class AudioDeviceManager: ObservableObject {
-    let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "AudioDeviceManager")
+    let logger = Logger(subsystem: "com.ryoyayahagi.autokoe", category: "AudioDeviceManager")
     @Published var availableDevices: [(id: AudioDeviceID, uid: String, name: String)] = []
     @Published var selectedDeviceID: AudioDeviceID?
     @Published var inputMode: AudioInputMode = .custom
@@ -40,7 +40,7 @@ class AudioDeviceManager: ObservableObject {
     private var defaultInputDeviceListener: AudioObjectPropertyListenerBlock?
     private var dataSourceListeners: [AudioDeviceID: AudioObjectPropertyListenerBlock] = [:]
     private let deviceDiscoveryQueue = DispatchQueue(
-        label: "com.prakashjoshipax.voiceink.audioDeviceDiscovery", qos: .userInitiated)
+        label: "com.ryoyayahagi.autokoe.audioDeviceDiscovery", qos: .userInitiated)
     private let cacheLock = NSLock()
     private var deviceAttributesCache: [AudioDeviceID: CachedDeviceAttributes] = [:]
     private var idleNotificationDebounceWorkItem: DispatchWorkItem?

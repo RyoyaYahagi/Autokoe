@@ -30,14 +30,13 @@ struct VoiceInkApp: App {
         // Disable HTTP response caching — prevents local/API responses from being stored in Cache.db.
         URLCache.shared = URLCache(memoryCapacity: 0, diskCapacity: 0)
 
-        #if LOCAL_BUILD
-            Self.migrateUserDefaultsIfNeeded()
-        #endif
+        LegacyVoiceInkDataMigrator.migrateIfNeeded()
+        Self.migrateUserDefaultsIfNeeded()
         AppDefaults.registerDefaults()
         AppLanguagePreference.applyStored()
         AppAppearancePreference.applyStored()
 
-        let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "Initialization")
+        let logger = Logger(subsystem: "com.ryoyayahagi.autokoe", category: "Initialization")
         // Keep existing model order stable so existing default/dictionary/stats stores open cleanly.
         let schema = Schema([
             Transcription.self,
@@ -59,7 +58,7 @@ struct VoiceInkApp: App {
                     alert.messageText = String(localized: "Storage Warning")
                     alert.informativeText = String(
                         localized:
-                            "VoiceInk couldn't access its storage location. Your transcriptions will not be saved between sessions."
+                            "Autokoe couldn't access its storage location. Your transcriptions will not be saved between sessions."
                     )
                     alert.alertStyle = .warning
                     alert.addButton(withTitle: String(localized: "OK"))
@@ -72,7 +71,7 @@ struct VoiceInkApp: App {
                     "❌ All ModelContainer init attempts failed.\nPersistent:\n\(persistentDetail, privacy: .public)\nIn-memory:\n\(memoryDetail, privacy: .public)"
                 )
                 fatalError(
-                    "VoiceInk failed to initialize storage.\nPersistent:\n\(persistentDetail)\nIn-memory:\n\(memoryDetail)"
+                    "Autokoe failed to initialize storage.\nPersistent:\n\(persistentDetail)\nIn-memory:\n\(memoryDetail)"
                 )
             }
         }
@@ -223,7 +222,7 @@ struct VoiceInkApp: App {
     }
 
     var body: some Scene {
-        Window("VoiceInk", id: AppWindowID.main) {
+        Window("Autokoe", id: AppWindowID.main) {
             Group {
                 if hasCompletedOnboardingV2 {
                     ContentView()

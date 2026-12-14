@@ -25,8 +25,7 @@ final class LocalHaasRuntime: ObservableObject {
         warmGracePeriod: Duration = LocalHaasWorker.defaultWarmGracePeriod
     ) {
         self.runtimeURL = runtimeURL ?? Bundle.main.resourceURL!.appendingPathComponent("LocalHaas")
-        self.modelsURL = modelsURL ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "VoiceInk")
+        self.modelsURL = modelsURL ?? AppDirectories.data
             .appendingPathComponent("LocalHaas/Models-v1")
         let manifest = try? Data(contentsOf: self.runtimeURL.appendingPathComponent("models.json"))
         let files = manifest.flatMap { try? JSONDecoder().decode([LocalHaasModelFile].self, from: $0) } ?? []

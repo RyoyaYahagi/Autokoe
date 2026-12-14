@@ -14,7 +14,7 @@ class AudioTranscriptionService: ObservableObject {
     @Published var currentError: TranscriptionError?
 
     private let modelContext: ModelContext
-    private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "AudioTranscriptionService")
+    private let logger = Logger(subsystem: "com.ryoyayahagi.autokoe", category: "AudioTranscriptionService")
     private let serviceRegistry: TranscriptionServiceRegistry
 
     enum TranscriptionError: Error {

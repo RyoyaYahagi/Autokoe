@@ -40,7 +40,7 @@ struct AudioInputFailurePresentation {
         )
     }
 
-    private static let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "AudioInputFailure")
+    private static let logger = Logger(subsystem: "com.ryoyayahagi.autokoe", category: "AudioInputFailure")
 
     private static func restartCoreAudio() {
         let prompt = String(localized: "VoiceInk needs to restart macOS audio. Sound in all apps will cut out for a moment.")

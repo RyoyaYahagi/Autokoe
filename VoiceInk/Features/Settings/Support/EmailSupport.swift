@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 struct EmailSupport {
     private static let supportEmailAddress = "support@tryvoiceink.com"
-    private static let supportEmailSubject = "VoiceInk Support Request"
+    private static let supportEmailSubject = "Autokoe Support Request"
 
     static func generateSupportEmailBody() -> String {
         let systemInfo = SystemInfoService.shared.getSystemInfoString()

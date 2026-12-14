@@ -5,7 +5,7 @@ import SwiftData
 actor AutoLearnService {
     static let shared = AutoLearnService()
 
-    let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "AutoLearn")
+    let logger = Logger(subsystem: "com.ryoyayahagi.autokoe", category: "AutoLearn")
     let accessibilityRuntime = AutoLearnAXRuntime()
     private let focusObserver = AutoLearnFocusObserver()
     private let pendingQueue: AutoLearnPendingQueue

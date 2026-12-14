@@ -467,7 +467,7 @@ enum AutoLearnContextualReadingGate {
 }
 
 struct AutoLearnLocalReviewer: Sendable {
-    private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "AutoLearnLocalReview")
+    private let logger = Logger(subsystem: "com.ryoyayahagi.autokoe", category: "AutoLearnLocalReview")
 
     func review(_ candidates: [AutoLearnReviewCandidate],
         reviewID: UUID = UUID()) async throws -> [AutoLearnReviewDecision] {
