@@ -243,5 +243,67 @@ struct AutoLearnCorrectionDiffTests {
         require(AutoLearnLimits.valueChangeTrailingSampleDelayNanoseconds == 250_000_000,
                 "value-change trailing sample delay must be 250ms")
         print("PASS Layer 1-3 snapshot polling intervals")
+
+        // Japanese kana / colloquial / inflection fluctuation guards.
+        let disallowedJapanesePairs: [(String, String)] = [
+            ("ってないよね", "ってないんよね"),
+            ("じゃないかな", "じゃないのかな"),
+            ("してる", "している"),
+            ("だよね", "だよねー"),
+            ("は", "が"),
+            ("行ってないよね", "行ってないんよね"),
+            ("食べれる", "食べられる"),
+            ("書いた", "書いて"),
+            ("事", "こと"),
+            ("下さい", "ください"),
+            ("き", "木"),
+            ("ン", "ソ"),
+        ]
+        for (src, dst) in disallowedJapanesePairs {
+            require(!AutoLearnLocalReviewPolicy.accepts(source: src, destination: dst),
+                    "Japanese kana/colloquial pair \(src) -> \(dst) must be rejected")
+        }
+
+        let kanaDiffCandidates = CorrectionDiffEngine.candidates(
+            from: .init(original: "まだ持ってないよね。", corrected: "まだ持ってないんよね。")
+        )
+        require(kanaDiffCandidates.isEmpty,
+                "CorrectionDiffEngine must reject まだ持ってないよね。 -> まだ持ってないんよね。")
+
+        let rejectedJapaneseReview = try await reviewer.review([
+            .init(candidateID: UUID(), originalText: "まだ持ってないよね。", correctedText: "まだ持ってないんよね。"),
+            .init(candidateID: UUID(), originalText: "ってないよね", correctedText: "ってないんよね"),
+            .init(candidateID: UUID(), originalText: "これ食べれるかな", correctedText: "これ食べられるかな"),
+        ])
+        require(rejectedJapaneseReview.isEmpty,
+                "AutoLearnLocalReviewer must reject Japanese kana/colloquial fluctuations")
+
+        let allowedJapanesePairs: [(String, String)] = [
+            ("ワーカー", "worker"),
+            ("ギットハブ", "GitHub"),
+            ("クロード", "Claude"),
+            ("かんじ", "漢字"),
+            ("いこう", "移行"),
+            ("はやい", "速い"),
+            ("早", "速"),
+            ("早い", "速い"),
+            ("以降", "移行"),
+            ("サーバ", "サーバー"),
+            ("クロード", "クラウド"),
+        ]
+        for (src, dst) in allowedJapanesePairs {
+            require(AutoLearnLocalReviewPolicy.accepts(source: src, destination: dst),
+                    "Legitimate Japanese pair \(src) -> \(dst) must remain accepted")
+        }
+
+        let allowedJapaneseReview = try await reviewer.review([
+            .init(candidateID: UUID(), originalText: "かんじを変換する", correctedText: "漢字を変換する"),
+            .init(candidateID: UUID(), originalText: "いこう作業を進める", correctedText: "移行作業を進める"),
+            .init(candidateID: UUID(), originalText: "クロードに聞く", correctedText: "Claudeに聞く"),
+            .init(candidateID: UUID(), originalText: "サーバを再起動する", correctedText: "サーバーを再起動する"),
+        ])
+        require(allowedJapaneseReview.count == 4,
+                "Legitimate Japanese kanji/transliteration/katakana decisions must all pass reviewer (got \(allowedJapaneseReview.count))")
+        print("PASS Japanese kana/colloquial filter guards")
     }
 }

@@ -28,6 +28,9 @@ enum AutoLearnLocalReviewPolicy {
         if originalText.count >= 10 && targetText.count * 4 < originalText.count {
             return false
         }
+        if isDisallowedJapaneseScriptEdit(originalText, targetText) {
+            return false
+        }
         let original = words(source)
         guard original.count == target.count, original != target else {
             return !isInformalContractionExpansion(original, target)
@@ -40,6 +43,106 @@ enum AutoLearnLocalReviewPolicy {
             return false
         }
         return (0x41...0x5A).contains(scalar.value) || (0x61...0x7A).contains(scalar.value)
+    }
+
+    private struct JapaneseScriptProfile {
+        var hasHiragana = false
+        var hasProlongedSoundMark = false
+        var hasKatakana = false
+        var hasKanji = false
+        var hasLatin = false
+        var hasOtherLetter = false
+
+        var isPureHiraganaLike: Bool {
+            hasHiragana && !hasKatakana && !hasKanji && !hasLatin && !hasOtherLetter
+        }
+
+        var isPureKatakana: Bool {
+            hasKatakana && !hasHiragana && !hasKanji && !hasLatin && !hasOtherLetter
+        }
+
+        var isHiraganaOrProlongedOnly: Bool {
+            (hasHiragana || hasProlongedSoundMark) && !hasKatakana && !hasKanji && !hasLatin && !hasOtherLetter
+        }
+    }
+
+    private static func isDisallowedJapaneseScriptEdit(_ original: String, _ target: String) -> Bool {
+        let sourceProfile = japaneseScriptProfile(original)
+        let targetProfile = japaneseScriptProfile(target)
+
+        if sourceProfile.isPureHiraganaLike && targetProfile.isPureHiraganaLike {
+            return true
+        }
+        if sourceProfile.isPureHiraganaLike && original.count == 1 {
+            return true
+        }
+        if sourceProfile.hasKanji && targetProfile.isPureHiraganaLike {
+            return true
+        }
+        if sourceProfile.isPureKatakana && targetProfile.isPureKatakana
+            && original.count == 1 && target.count == 1
+        {
+            return true
+        }
+
+        let (coreSource, coreTarget) = trimmedDiffCore(original, target)
+        if !coreSource.isEmpty || !coreTarget.isEmpty {
+            let neitherSideHasKatakana = !sourceProfile.hasKatakana && !targetProfile.hasKatakana
+            func isDisallowedCore(_ text: String) -> Bool {
+                if text.isEmpty { return true }
+                let profile = japaneseScriptProfile(text)
+                return neitherSideHasKatakana ? profile.isHiraganaOrProlongedOnly : profile.isPureHiraganaLike
+            }
+            if isDisallowedCore(coreSource) && isDisallowedCore(coreTarget) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func japaneseScriptProfile(_ text: String) -> JapaneseScriptProfile {
+        var profile = JapaneseScriptProfile()
+        for scalar in text.unicodeScalars {
+            let v = scalar.value
+            if (0x3041...0x3096).contains(v) || (0x309D...0x309F).contains(v) {
+                profile.hasHiragana = true
+            } else if v == 0x30FC {
+                profile.hasProlongedSoundMark = true
+            } else if (0x30A1...0x30FA).contains(v) || (0x30FD...0x30FF).contains(v)
+                || (0x31F0...0x31FF).contains(v) || (0xFF66...0xFF9F).contains(v)
+            {
+                profile.hasKatakana = true
+            } else if (0x3400...0x4DBF).contains(v) || (0x4E00...0x9FFF).contains(v)
+                || (0xF900...0xFAFF).contains(v) || (0x20000...0x3134F).contains(v) || v == 0x3005
+            {
+                profile.hasKanji = true
+            } else if (0x0041...0x005A).contains(v) || (0x0061...0x007A).contains(v)
+                || (0xFF21...0xFF3A).contains(v) || (0xFF41...0xFF5A).contains(v)
+            {
+                profile.hasLatin = true
+            } else if CharacterSet.letters.contains(scalar) {
+                profile.hasOtherLetter = true
+            }
+        }
+        return profile
+    }
+
+    private static func trimmedDiffCore(_ lhs: String, _ rhs: String) -> (String, String) {
+        let a = Array(lhs)
+        let b = Array(rhs)
+        var prefix = 0
+        while prefix < a.count && prefix < b.count && a[prefix] == b[prefix] {
+            prefix += 1
+        }
+        var suffix = 0
+        while suffix < (a.count - prefix) && suffix < (b.count - prefix)
+            && a[a.count - 1 - suffix] == b[b.count - 1 - suffix]
+        {
+            suffix += 1
+        }
+        let coreA = String(a[prefix..<(a.count - suffix)])
+        let coreB = String(b[prefix..<(b.count - suffix)])
+        return (coreA, coreB)
     }
 
     private static let informalContractionExpansions: [String: [String]] = [
