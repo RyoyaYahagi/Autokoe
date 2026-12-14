@@ -65,7 +65,7 @@ final class AutoLearnFocusObserver: @unchecked Sendable {
                 valueHandler: valueHandler
             )
         }
-        thread.name = "VoiceInk Auto Learn Focus Observer"
+        thread.name = "Autokoe Auto Learn Focus Observer"
         thread.qualityOfService = .utility
         thread.start()
     }

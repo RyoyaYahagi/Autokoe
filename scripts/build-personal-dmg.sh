@@ -14,7 +14,7 @@ IDENTITY="${VOICEINK_DEVELOPER_IDENTITY:-Developer ID Application}"
 NOTARY_KEY="${VOICEINK_NOTARY_KEY:-}"
 NOTARY_KEY_ID="${VOICEINK_NOTARY_KEY_ID:-}"
 NOTARY_ISSUER="${VOICEINK_NOTARY_ISSUER:-}"
-OUTPUT_DIR="${VOICEINK_DMG_OUTPUT:-$HOME/Downloads/VoiceInk-dmg}"
+OUTPUT_DIR="${AUTOKOE_DMG_OUTPUT:-${VOICEINK_DMG_OUTPUT:-$HOME/Downloads/Autokoe-dmg}}"
 NOTARY_PROFILE="${VOICEINK_NOTARY_PROFILE:-}"
 SKIP_NOTARIZATION=0
 
@@ -26,7 +26,7 @@ Builds, signs with Developer ID, packages, and notarizes a DMG for personal use.
 
 Options:
   --skip-notarization   Sign and package only (no Apple submission).
-  --output <dir>        Output directory (default ~/Downloads/VoiceInk-dmg).
+  --output <dir>        Output directory (default ~/Downloads/Autokoe-dmg).
 USAGE
 }
 
@@ -63,17 +63,17 @@ else
     NOTARY_ARGS=(--key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
 fi
 mkdir -p "$OUTPUT_DIR"
-ARCHIVE="$OUTPUT_DIR/VoiceInk.xcarchive"
+ARCHIVE="$OUTPUT_DIR/Autokoe.xcarchive"
 DERIVED="${VOICEINK_DERIVED_DATA:-$OUTPUT_DIR/dd}"
 EXPORT_DIR="$OUTPUT_DIR/export"
 rm -rf "$ARCHIVE" "$EXPORT_DIR"
 
 python3 "$SCRIPT_DIR/prepare-local-haas-runtime.py" --sign-identity "$IDENTITY"
 
-echo "Archiving VoiceInk..."
+echo "Archiving Autokoe..."
 if ! xcodebuild archive \
     -project VoiceInk.xcodeproj \
-    -scheme VoiceInk \
+    -scheme Autokoe \
     -configuration Release \
     -archivePath "$ARCHIVE" \
     -derivedDataPath "$DERIVED" \
@@ -119,7 +119,7 @@ xcodebuild -exportArchive \
     -exportOptionsPlist "$OUTPUT_DIR/ExportOptions.plist" \
     -allowProvisioningUpdates
 
-APP="$EXPORT_DIR/VoiceInk.app"
+APP="$EXPORT_DIR/Autokoe.app"
 if [[ ! -d "$APP" ]]; then
     echo "error: exported app not found" >&2
     exit 1
@@ -174,10 +174,10 @@ fi
 
 # Stapling changes the file, so record the final checksums afterwards.
 VERSIONED=$(basename "$DMG")
-rm -f "$OUTPUT_DIR/VoiceInk.dmg"
-cp "$DMG" "$OUTPUT_DIR/VoiceInk.dmg"
-(cd "$OUTPUT_DIR" && shasum -a 256 "$VERSIONED" VoiceInk.dmg > SHA256SUMS)
+rm -f "$OUTPUT_DIR/Autokoe.dmg"
+cp "$DMG" "$OUTPUT_DIR/Autokoe.dmg"
+(cd "$OUTPUT_DIR" && shasum -a 256 "$VERSIONED" Autokoe.dmg > SHA256SUMS)
 
 echo ""
-echo "Done: $OUTPUT_DIR/VoiceInk.dmg"
+echo "Done: $OUTPUT_DIR/Autokoe.dmg"
 cat "$OUTPUT_DIR/SHA256SUMS"

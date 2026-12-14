@@ -38,7 +38,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
     internal let serviceRegistry: TranscriptionServiceRegistry
     private let pipeline: TranscriptionPipeline
 
-    let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "VoiceInkEngine")
+    let logger = Logger(subsystem: "com.ryoyayahagi.autokoe", category: "VoiceInkEngine")
 
     init(
         modelContext: ModelContext,

@@ -74,9 +74,9 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
         var snapshotState: SnapshotState
     }
 
-    private let queue = DispatchQueue(label: "com.prakashjoshipax.voiceink.auto-learn.accessibility")
+    private let queue = DispatchQueue(label: "com.ryoyayahagi.autokoe.auto-learn.accessibility")
     private let logger = Logger(
-        subsystem: "com.prakashjoshipax.voiceink",
+        subsystem: "com.ryoyayahagi.autokoe",
         category: "AutoLearnCapture"
     )
     private let textReader = AccessibilityTextReader(messagingTimeout: AutoLearnLimits.captureAccessibilityTimeoutSeconds)

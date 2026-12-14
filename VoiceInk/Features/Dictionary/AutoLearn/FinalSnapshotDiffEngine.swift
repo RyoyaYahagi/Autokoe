@@ -3,7 +3,7 @@ import OSLog
 
 enum FinalSnapshotDiffEngine {
     static let logger = Logger(
-        subsystem: "com.prakashjoshipax.voiceink",
+        subsystem: "com.ryoyayahagi.autokoe",
         category: "AutoLearnDiff"
     )
 

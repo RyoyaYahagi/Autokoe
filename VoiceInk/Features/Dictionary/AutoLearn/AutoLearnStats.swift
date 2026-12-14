@@ -263,7 +263,7 @@ struct AutoLearnCaptureStatsView: View {
     static func reasonLabel(_ reason: String) -> String? {
         switch reason {
         case "accessibility-not-trusted": return "アクセシビリティ未許可"
-        case "target-is-voiceink": return "VoiceInk 自身の入力欄"
+        case "target-is-voiceink": return "Autokoe 自身の入力欄"
         case "empty-pasted-text": return "貼り付けテキストが空"
         case "pasted-text-too-large": return "テキストが長すぎ"
         case "focused-text-reading-unavailable", "target-text-unreadable": return "入力欄を読めず"

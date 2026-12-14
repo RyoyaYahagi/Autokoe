@@ -148,6 +148,7 @@ class CustomSoundManager: ObservableObject {
             legacySoundFeedbackEnabled: legacySoundFeedbackEnabled
         )
 
+        LegacyVoiceInkDataMigrator.migrateCustomSoundsIfNeeded()
         createCustomSoundsDirectoryIfNeeded()
         saveSoundSelection(startSoundSelection, for: .start)
         saveSoundSelection(stopSoundSelection, for: .stop)
@@ -185,11 +186,7 @@ class CustomSoundManager: ObservableObject {
     }
 
     private func customSoundsDirectory() -> URL? {
-        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        else {
-            return nil
-        }
-        return appSupport.appendingPathComponent("VoiceInk/CustomSounds")
+        AppDirectories.customSounds
     }
 
     private func createCustomSoundsDirectoryIfNeeded() {

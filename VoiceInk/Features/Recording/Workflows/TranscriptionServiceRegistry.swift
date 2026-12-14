@@ -5,7 +5,7 @@ import os
 @MainActor
 class TranscriptionServiceRegistry {
     private let modelContext: ModelContext
-    private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "TranscriptionServiceRegistry")
+    private let logger = Logger(subsystem: "com.ryoyayahagi.autokoe", category: "TranscriptionServiceRegistry")
 
     private(set) lazy var localHaasTranscriptionService = LocalHaasTranscriptionService()
 

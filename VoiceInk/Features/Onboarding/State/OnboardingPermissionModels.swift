@@ -41,9 +41,9 @@ enum OnboardingStage: String, CaseIterable {
     var subtitle: String {
         switch self {
         case .permissions:
-            return String(localized: "Allow VoiceInk to work across all your apps.")
+            return String(localized: "Allow Autokoe to work across all your apps.")
         case .microphone:
-            return String(localized: "Pick the microphone VoiceInk should use for recordings.")
+            return String(localized: "Pick the microphone Autokoe should use for recordings.")
         case .model:
             return String(localized: "Set up HaaS-ja and Horizon locally for offline Japanese transcription.")
         }
@@ -73,13 +73,13 @@ enum OnboardingPermissionKind: String, CaseIterable, Identifiable {
         case .microphone:
             return OnboardingPermissionDescriptor(
                 title: "Microphone",
-                subtitle: String(localized: "VoiceInk uses your microphone to capture your voice.")
+                subtitle: String(localized: "Autokoe uses your microphone to capture your voice.")
             )
 
         case .accessibility:
             return OnboardingPermissionDescriptor(
                 title: String(localized: "Accessibility"),
-                subtitle: String(localized: "VoiceInk uses Accessibility to type transcriptions directly into any app.")
+                subtitle: String(localized: "Autokoe uses Accessibility to type transcriptions directly into any app.")
             )
         }
     }

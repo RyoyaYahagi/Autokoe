@@ -1,9 +1,9 @@
 # Define a directory for dependencies in the user's home folder
-DEPS_DIR := $(HOME)/VoiceInk-Dependencies
+DEPS_DIR := $(HOME)/Autokoe-Dependencies
 LOCAL_DERIVED_DATA := $(CURDIR)/.local-build
 LOCAL_CODESIGN_IDENTITY ?= Apple Development
 APP_OUTPUT_DIR ?= $(HOME)/Downloads
-RUN_APP_NAME ?= VoiceInk
+RUN_APP_NAME ?= Autokoe
 
 .PHONY: all clean setup build local check healthcheck help dev run release-setup personal-dmg package-dmg test test-offline test-python
 
@@ -11,7 +11,7 @@ RUN_APP_NAME ?= VoiceInk
 all: check build
 
 # Development workflow
-dev: RUN_APP_NAME = VoiceInk Dev
+dev: RUN_APP_NAME = Autokoe Dev
 dev: build run
 
 # Prerequisites
@@ -32,18 +32,18 @@ local-haas-runtime:
 setup: local-haas-runtime
 
 build: setup
-	xcodebuild -project VoiceInk.xcodeproj -scheme VoiceInk -configuration Debug CODE_SIGN_IDENTITY="" \
+	xcodebuild -project VoiceInk.xcodeproj -scheme Autokoe -configuration Debug CODE_SIGN_IDENTITY="" \
 		-skipPackagePluginValidation \
 		-skipMacroValidation \
 		build
 
 # Build locally with automatic Apple Development signing.
 local: check setup
-	@echo "Building VoiceInk for local use with automatic Apple Development signing..."
+	@echo "Building Autokoe for local use with automatic Apple Development signing..."
 	@rm -rf "$(LOCAL_DERIVED_DATA)"
 	@SIGNING_IDENTITY="$(LOCAL_CODESIGN_IDENTITY)"; \
 	if [ -z "$$SIGNING_IDENTITY" ]; then SIGNING_IDENTITY="Apple Development"; fi; \
-	xcodebuild -project VoiceInk.xcodeproj -scheme VoiceInk -configuration Release \
+	xcodebuild -project VoiceInk.xcodeproj -scheme Autokoe -configuration Release \
 		-derivedDataPath "$(LOCAL_DERIVED_DATA)" \
 		-xcconfig LocalBuild.xcconfig \
 		CODE_SIGN_IDENTITY="$$SIGNING_IDENTITY" \
@@ -54,10 +54,10 @@ local: check setup
 		-skipPackagePluginValidation \
 		-skipMacroValidation \
 		build
-	@APP_PATH="$(LOCAL_DERIVED_DATA)/Build/Products/Release/VoiceInk.app" && \
+	@APP_PATH="$(LOCAL_DERIVED_DATA)/Build/Products/Release/Autokoe.app" && \
 	if [ -d "$$APP_PATH" ]; then \
-		DESTINATION="$(APP_OUTPUT_DIR)/VoiceInk.app"; \
-		echo "Copying VoiceInk.app to $$DESTINATION..."; \
+		DESTINATION="$(APP_OUTPUT_DIR)/Autokoe.app"; \
+		echo "Copying Autokoe.app to $$DESTINATION..."; \
 		mkdir -p "$(APP_OUTPUT_DIR)"; \
 		rm -rf "$$DESTINATION"; \
 		ditto "$$APP_PATH" "$$DESTINATION"; \
@@ -68,13 +68,13 @@ local: check setup
 		echo "Limitations of local builds:"; \
 		echo "  - No automatic updates (pull new code and rebuild to update)"; \
 	else \
-		echo "Error: Could not find built VoiceInk.app at $$APP_PATH"; \
+		echo "Error: Could not find built Autokoe.app at $$APP_PATH"; \
 		exit 1; \
 	fi
 
 # Package an existing app into a DMG (no build, no signing).
 package-dmg:
-	@./scripts/package-dmg.sh "$(APP_OUTPUT_DIR)/VoiceInk.app"
+	@./scripts/package-dmg.sh "$(APP_OUTPUT_DIR)/Autokoe.app"
 
 # Build, Developer ID sign, notarize, and package a DMG for personal use.
 personal-dmg:
@@ -136,11 +136,11 @@ help:
 	@echo "Available targets:"
 	@echo "  check/healthcheck  Check if required CLI tools are installed"
 	@echo "  setup              Prepare local HaaS runtime dependencies"
-	@echo "  build              Build the VoiceInk Xcode project"
+	@echo "  build              Build the Autokoe Xcode project"
 	@echo "  local              Build locally with automatic Apple Development signing"
 	@echo "    LOCAL_CODESIGN_IDENTITY=<SHA or name> selects a signing identity"
 	@echo "    APP_OUTPUT_DIR=<directory> selects where the built app is copied"
-	@echo "  run                Launch the built VoiceInk app"
+	@echo "  run                Launch the built Autokoe app"
 	@echo "  dev                Build and run the app (for development)"
 	@echo "  release-setup      Store notarization credentials in Keychain"
 	@echo "  all                Run full build process (default)"
