@@ -102,12 +102,15 @@ class SimplificationContractTests(unittest.TestCase):
             for token in ("AutoLearnAIReviewer", "usesAIReviewer", "aiReviewMode"):
                 self.assertNotIn(token, text, f"AI review token {token} in {swift_file.name}")
 
-    def test_simplified_navigation_keeps_history_dictionary_settings(self):
+    def test_simplified_navigation_keeps_history_dictionary_and_settings_scene(self):
         content_view = (VOICEINK_DIR / "App" / "Navigation" / "ContentView.swift").read_text(encoding="utf-8")
-        for kept in ("case history", "case dictionary", "case settings"):
+        for kept in ("case history", "case dictionary"):
             self.assertIn(kept, content_view)
-        for removed in ("case dashboard", "case modes", "case license", "case models", "case audio", "case transcribeAudio"):
+        for removed in ("case settings", "case dashboard", "case modes", "case license", "case models", "case audio", "case transcribeAudio"):
             self.assertNotIn(removed, content_view)
+        app_swift = (VOICEINK_DIR / "App" / "VoiceInk.swift").read_text(encoding="utf-8")
+        self.assertIn("Settings {", app_swift)
+        self.assertIn("SettingsView()", app_swift)
 
     def test_preserved_core_features_and_data_compatibility(self):
         required_paths = [

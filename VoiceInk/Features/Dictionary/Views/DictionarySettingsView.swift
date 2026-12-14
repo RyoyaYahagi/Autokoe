@@ -6,7 +6,7 @@ struct DictionarySettingsView: View {
     @State private var isSettingsPresented = false
     @AppStorage(AutoLearnSettings.hasFailureKey) private var hasAutoLearnFailure = false
     private let dictionaryInfoMessage: LocalizedStringKey =
-        "Word Replacements run after transcription. Vocabulary helps supported transcription models and AI enhancement recognize names, technical terms, and unique spellings."
+        "Word Replacements run after transcription. Vocabulary helps Autokoe recognize names, technical terms, and unique spellings."
 
     enum DictionarySection: String, CaseIterable, Hashable {
         case replacements = "Word Replacements"
@@ -17,7 +17,7 @@ struct DictionarySettingsView: View {
             case .spellings:
                 return String(
                     localized:
-                        "Vocabulary helps supported transcription models and AI enhancement preserve important names, technical terms, and unique spellings."
+                        "Vocabulary helps Autokoe preserve important names, technical terms, and unique spellings."
                 )
             case .replacements:
                 return String(
@@ -53,7 +53,7 @@ struct DictionarySettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 600, minHeight: 500)
+        .frame(minWidth: 560, minHeight: 440)
         .sidePanel(isPresented: $isSettingsPresented) {
             DictionarySettingsPanel {
                 isSettingsPresented = false
@@ -70,8 +70,7 @@ struct DictionarySettingsView: View {
     private var headerSection: some View {
         AppScreenHeader(
             title: "Dictionary",
-            infoMessage: dictionaryInfoMessage,
-            infoURL: "https://tryvoiceink.com/docs/auto-learn-dictionary"
+            infoMessage: dictionaryInfoMessage
         ) {
             HStack(spacing: 8) {
                 if hasAutoLearnFailure {

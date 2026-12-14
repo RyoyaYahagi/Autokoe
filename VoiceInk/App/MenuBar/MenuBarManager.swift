@@ -54,10 +54,15 @@ class MenuBarManager: ObservableObject {
         let applyPolicy = { [weak self] in
             guard let self else { return }
 
-            NSApplication.shared.setActivationPolicy(self.configuredActivationPolicy)
-
             if self.isMenuBarOnly {
                 WindowManager.shared.hideMainWindow()
+                // Keep `.regular` while another user-facing window (e.g. Settings) stays open;
+                // `userFacingWindowWillClose` restores `.accessory` once all titled windows close.
+                if WindowDiagnostics.visibleUserFacingWindows().isEmpty {
+                    NSApplication.shared.setActivationPolicy(.accessory)
+                }
+            } else {
+                NSApplication.shared.setActivationPolicy(self.configuredActivationPolicy)
             }
         }
 

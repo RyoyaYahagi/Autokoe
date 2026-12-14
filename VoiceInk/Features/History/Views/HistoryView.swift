@@ -123,7 +123,6 @@ struct HistoryView: View {
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: detailTranscription?.id)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ignoresSafeArea(.container, edges: .top)
         .sidePanel(
             isPresented: .init(
                 get: { activePanel != nil },

@@ -4,9 +4,12 @@ import SwiftUI
 enum ViewType: String, CaseIterable, Identifiable {
     case history = "History"
     case dictionary = "Dictionary"
-    case settings = "Settings"
 
     var id: String { rawValue }
+
+    var localizedTitle: LocalizedStringKey {
+        LocalizedStringKey(rawValue)
+    }
 }
 
 final class MainWindowNavigation: ObservableObject {
@@ -18,6 +21,12 @@ final class MainWindowNavigation: ObservableObject {
     private init() {}
 
     func navigate(to destination: String) {
+        if destination == "Settings" {
+            Task { @MainActor in
+                SettingsNavigation.shared.open(.general)
+            }
+            return
+        }
         guard let viewType = ViewType(rawValue: destination) else {
             return
         }
@@ -41,25 +50,43 @@ struct ContentView: View {
     @EnvironmentObject private var navigation: MainWindowNavigation
 
     var body: some View {
-        HStack(spacing: 0) {
-            AppSidebar(selectedView: $navigation.selectedView)
+        detailContent
+            .frame(minWidth: AppWindowLayout.minWidth, maxWidth: AppWindowLayout.maxWidth)
+            .frame(minHeight: AppWindowLayout.minimumHeight)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Picker("Section", selection: $navigation.selectedView) {
+                        ForEach(ViewType.allCases) { item in
+                            Text(item.localizedTitle).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 220)
+                }
 
-            detailContent
-        }
-        .frame(width: AppWindowLayout.width)
-        .frame(minHeight: AppWindowLayout.minimumHeight)
-        .onAppear {
-            logger.notice("ContentView appeared")
-        }
-        .onDisappear {
-            logger.notice("ContentView disappeared")
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .navigateToDestination)) { notification in
-            if let destination = notification.userInfo?["destination"] as? String {
-                logger.notice("navigateToDestination received: \(destination, privacy: .public)")
-                navigation.navigate(to: destination)
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        SettingsNavigation.shared.open(.general)
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .help("Settings (⌘,)")
+                    .accessibilityLabel("Settings")
+                }
             }
-        }
+            .onAppear {
+                logger.notice("ContentView appeared")
+            }
+            .onDisappear {
+                logger.notice("ContentView disappeared")
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .navigateToDestination)) { notification in
+                if let destination = notification.userInfo?["destination"] as? String {
+                    logger.notice("navigateToDestination received: \(destination, privacy: .public)")
+                    navigation.navigate(to: destination)
+                }
+            }
     }
 
     @ViewBuilder
@@ -89,8 +116,6 @@ struct ContentView: View {
             HistoryView()
         case .dictionary:
             DictionarySettingsView()
-        case .settings:
-            SettingsView()
         }
     }
 }

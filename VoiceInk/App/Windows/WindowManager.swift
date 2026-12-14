@@ -2,8 +2,10 @@ import AppKit
 import SwiftUI
 
 enum AppWindowLayout {
-    static let width: CGFloat = 950
-    static let minimumHeight: CGFloat = 750
+    static let minWidth: CGFloat = 680
+    static let width: CGFloat = 720
+    static let maxWidth: CGFloat = 740
+    static let minimumHeight: CGFloat = 560
 }
 
 enum AppWindowID {
@@ -76,20 +78,18 @@ class WindowManager: NSObject {
         }
 
         let requiredStyleMask: NSWindow.StyleMask = [
-            .titled, .closable, .miniaturizable, .resizable, .fullSizeContentView,
+            .titled, .closable, .miniaturizable, .resizable,
         ]
         window.styleMask.formUnion(requiredStyleMask)
-        window.titlebarAppearsTransparent = true
+        window.titlebarAppearsTransparent = false
         window.titleVisibility = .hidden
-        window.backgroundColor = .clear
         window.isReleasedWhenClosed = false
         window.title = "Autokoe"
         window.collectionBehavior = [.fullScreenPrimary]
         window.level = .normal
-        window.isOpaque = false
         window.isMovableByWindowBackground = false
-        window.minSize = NSSize(width: AppWindowLayout.width, height: AppWindowLayout.minimumHeight)
-        window.maxSize = NSSize(width: AppWindowLayout.width, height: CGFloat.greatestFiniteMagnitude)
+        window.minSize = NSSize(width: AppWindowLayout.minWidth, height: AppWindowLayout.minimumHeight)
+        window.maxSize = NSSize(width: AppWindowLayout.maxWidth, height: CGFloat.greatestFiniteMagnitude)
         window.setFrameAutosaveName(Self.mainWindowAutosaveName)
         applyInitialPlacementIfNeeded(to: window)
         registerMainWindowIfNeeded(window)
@@ -142,7 +142,6 @@ class WindowManager: NSObject {
 
     private func applyInitialPlacementIfNeeded(to window: NSWindow) {
         guard !didApplyInitialPlacement else { return }
-        // Attempt to restore previous frame if one exists; otherwise fall back to a centered placement
         if window.setFrameUsingName(Self.mainWindowAutosaveName) {
             enforceMainWindowFrameIfNeeded(on: window, preserveRestoredOrigin: true)
         } else {
@@ -154,16 +153,18 @@ class WindowManager: NSObject {
 
     private func enforceMainWindowFrameIfNeeded(on window: NSWindow, preserveRestoredOrigin: Bool) {
         let currentFrame = window.frame
-        guard currentFrame.width != AppWindowLayout.width || currentFrame.height < AppWindowLayout.minimumHeight else {
+        let isWidthInRange = currentFrame.width >= AppWindowLayout.minWidth && currentFrame.width <= AppWindowLayout.maxWidth
+        guard !isWidthInRange || currentFrame.height < AppWindowLayout.minimumHeight else {
             return
         }
 
+        let targetWidth = isWidthInRange ? currentFrame.width : AppWindowLayout.width
         let height = max(currentFrame.height, AppWindowLayout.minimumHeight)
-        let x = preserveRestoredOrigin ? currentFrame.origin.x : currentFrame.midX - (AppWindowLayout.width / 2)
+        let x = preserveRestoredOrigin ? currentFrame.origin.x : currentFrame.midX - (targetWidth / 2)
         let frame = NSRect(
             x: x,
             y: currentFrame.maxY - height,
-            width: AppWindowLayout.width,
+            width: targetWidth,
             height: height
         )
         window.setFrame(frame, display: true)
