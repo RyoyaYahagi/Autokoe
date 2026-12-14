@@ -392,6 +392,329 @@ class HorizonPunctuationTests(unittest.TestCase):
         for pos in range(351, 401):
             self.assertEqual(labels[pos], "0")
 
+    def test_prepare_preserves_structured_spans_urls_versions_and_filenames(self) -> None:
+        text = "詳細は https://example.com/v1.2.3 と README.md を確認。"
+        cleaned, positions = horizon_punctuation.prepare(text)
+
+        self.assertEqual(cleaned, "詳細は https://example.com/v1.2.3 と README.md を確認")
+        self.assertEqual(len(cleaned), len(positions))
+        self.assertEqual("".join(text[i] for i in positions), cleaned)
+
+    def test_insert_predictions_blocks_period_before_auxiliary_verbs_after_te_de(self) -> None:
+        cases = [
+            ("確認してください", 4),
+            ("やっています", 3),
+            ("読んでおきます", 3),
+        ]
+        for text, bad_pos in cases:
+            with self.subTest(text=text):
+                cleaned, positions = horizon_punctuation.prepare(text)
+                result = horizon_punctuation.insert_predictions(
+                    text, cleaned, positions, {bad_pos: ".", len(cleaned): "."}
+                )
+                self.assertEqual(result, text + "。")
+
+    def test_insert_predictions_blocks_period_before_conjunctive_and_functional_words(self) -> None:
+        cases = [
+            ("確認したので送ります", 4),
+            ("さっきの件なんですけど確認できますか", 9),
+            ("明日行くと思います", 4),
+            ("行ったことがあります", 3),
+            ("確認するというか修正する", 4),
+        ]
+        for text, bad_pos in cases:
+            with self.subTest(text=text):
+                cleaned, positions = horizon_punctuation.prepare(text)
+                result = horizon_punctuation.insert_predictions(
+                    text, cleaned, positions, {bad_pos: ".", len(cleaned): "."}
+                )
+                self.assertEqual(result, text + "。")
+
+    def test_insert_predictions_blocks_period_before_sentence_final_particles_without_breaking_next_sentence(
+        self,
+    ) -> None:
+        # Sentence-final particle attached to the clause must not be split by a period.
+        for text, bad_pos in [
+            ("もう大丈夫ですよ", 7),
+            ("そうですか", 4),
+        ]:
+            with self.subTest(text=text):
+                cleaned, positions = horizon_punctuation.prepare(text)
+                result = horizon_punctuation.insert_predictions(
+                    text, cleaned, positions, {bad_pos: ".", len(cleaned): "."}
+                )
+                self.assertEqual(result, text + "。")
+                self.assertNotIn("？", result)
+
+        # Legitimate sentence boundaries before next sentences starting with よ/か/と must stay intact.
+        for text, split_pos, expected in [
+            ("終了しましたよく寝ました", 6, "終了しました。よく寝ました。"),
+            ("完了ですかなり早いです", 4, "完了です。かなり早いです。"),
+            ("到着しました東京は晴れです", 6, "到着しました。東京は晴れです。"),
+        ]:
+            with self.subTest(text=text):
+                cleaned, positions = horizon_punctuation.prepare(text)
+                result = horizon_punctuation.insert_predictions(
+                    text, cleaned, positions, {split_pos: ".", len(cleaned): "."}
+                )
+                self.assertEqual(result, expected)
+
+    def test_insert_predictions_blocks_period_after_closing_bracket_before_particle_and_prevents_double_period(
+        self,
+    ) -> None:
+        for text, bad_pos, expected in [
+            ("「設定」と言った", 4, "「設定」と言った。"),
+            ("（仮）の仕様", 3, "（仮）の仕様。"),
+        ]:
+            with self.subTest(text=text):
+                cleaned, positions = horizon_punctuation.prepare(text)
+                result = horizon_punctuation.insert_predictions(
+                    text, cleaned, positions, {bad_pos: ".", len(cleaned): "."}
+                )
+                self.assertEqual(result, expected)
+
+        # Existing terminal period inside quotes must not produce a double period after the closing quote.
+        quoted = "「テスト。」"
+        q_cleaned, q_positions = horizon_punctuation.prepare(quoted)
+        self.assertEqual(
+            horizon_punctuation.insert_predictions(quoted, q_cleaned, q_positions, {len(q_cleaned): "."}),
+            quoted,
+        )
+
+        # Existing mark separated by whitespace must not be duplicated.
+        spaced = "今日は晴れ 。"
+        s_cleaned, s_positions = horizon_punctuation.prepare(spaced)
+        self.assertEqual(
+            horizon_punctuation.insert_predictions(spaced, s_cleaned, s_positions, {len(s_cleaned): "."}),
+            spaced,
+        )
+
+    def test_insert_predictions_blocks_period_on_ascii_space_and_bullet_boundaries(self) -> None:
+        cases = [
+            ("バージョン 3.14 を確認する", 10),
+            ("MacBook Pro を使う", 7),
+            ("1 まず確認します", 1),
+        ]
+        for text, bad_pos in cases:
+            with self.subTest(text=text):
+                cleaned, positions = horizon_punctuation.prepare(text)
+                result = horizon_punctuation.insert_predictions(
+                    text, cleaned, positions, {bad_pos: ".", len(cleaned): "."}
+                )
+                self.assertEqual(result, text + "。")
+
+    def test_insert_predictions_blocks_period_at_incomplete_terminal_or_standalone_url(self) -> None:
+        for text in ("明日の会議を", "学校へ", "https://example.com"):
+            with self.subTest(text=text):
+                cleaned, positions = horizon_punctuation.prepare(text)
+                result = horizon_punctuation.insert_predictions(
+                    text, cleaned, positions, {len(cleaned): "."}
+                )
+                self.assertEqual(result, text)
+
+        # Nominal endings, ASCII endings, and short multi-sentence utterances remain allowed.
+        for text, labels, expected in [
+            ("明日の買い物リスト", {9: "."}, "明日の買い物リスト。"),
+            ("APIはOK", {6: "."}, "APIはOK。"),
+            ("はいわかりましたすぐ対応します", {2: ".", 8: ".", 15: "."}, "はい。わかりました。すぐ対応します。"),
+        ]:
+            with self.subTest(text=text):
+                cleaned, positions = horizon_punctuation.prepare(text)
+                result = horizon_punctuation.insert_predictions(text, cleaned, positions, labels)
+                self.assertEqual(result, expected)
+
+    def test_labels_demotes_period_to_comma_before_conjunctive_particle_when_comma_prob_supports_it(
+        self,
+    ) -> None:
+        import numpy as np
+
+        text = "確認したので送ります"
+
+        class FakeEncoded:
+            def __init__(self, n: int) -> None:
+                self.ids = list(range(10, 10 + n))
+                self.offsets = [(i, i + 1) for i in range(n)]
+
+        class FakeTokenizer:
+            def encode(self, value: str, add_special_tokens: bool = False) -> FakeEncoded:
+                return FakeEncoded(len(value))
+
+        class FakeSession:
+            def run(self, _out, feed):
+                n = len(feed["input_ids"][0]) - 2
+                logits = np.zeros((1, n + 2, 3), dtype=np.float32)
+                logits[:, :, 0] = 5.0
+                # Index 3 ('た' right before 'ので'): high '.' prob + meaningful ',' prob -> demote to ','.
+                logits[0, 4, 0] = -2.0
+                logits[0, 4, 1] = 2.0
+                logits[0, 4, 2] = 1.2
+                # Final token: '.'
+                logits[0, n, 0] = -2.0
+                logits[0, n, 1] = 5.0
+                return [logits]
+
+        punctuator = horizon_punctuation.Punctuator.__new__(horizon_punctuation.Punctuator)
+        punctuator.np = np
+        punctuator.tokenizer = FakeTokenizer()
+        punctuator.session = FakeSession()
+        punctuator._input_names = ("input_ids", "attention_mask")
+        punctuator.id2label = {"0": "0", "1": ".", "2": ","}
+        punctuator.bos = 2
+        punctuator.eos = 1
+
+        labels = punctuator._labels(text)
+        self.assertEqual(labels[4], ",")
+        self.assertEqual(labels[len(text)], ".")
+
+    def test_no_heuristic_question_mark_insertion_on_interrogative_utterances(self) -> None:
+        interrogative_cases = (
+            "明日の会議は何時ですか",
+            "これで大丈夫でしょうか",
+            "もう確認は終わりましたか",
+            "本当にこれで合ってる",
+            "それっていつだっけ",
+            "今日は雨が降るかな",
+        )
+        for text in interrogative_cases:
+            with self.subTest(text=text):
+                cleaned, positions = horizon_punctuation.prepare(text)
+                out_period = horizon_punctuation.insert_predictions(
+                    text, cleaned, positions, {len(cleaned): "."}
+                )
+                self.assertEqual(out_period, text + "。")
+                self.assertNotIn("？", out_period)
+                self.assertNotIn("?", out_period)
+
+                out_zero = horizon_punctuation.insert_predictions(
+                    text, cleaned, positions, {len(cleaned): "0"}
+                )
+                self.assertEqual(out_zero, text)
+                self.assertNotIn("？", out_zero)
+                self.assertNotIn("?", out_zero)
+
+    def test_decode_label_never_promotes_period_or_zero_to_question_mark(self) -> None:
+        import numpy as np
+
+        punctuator = horizon_punctuation.Punctuator.__new__(horizon_punctuation.Punctuator)
+        punctuator.id2label = {"0": "0", "1": ".", "2": ",", "3": "?"}
+        candidates = (
+            np.array([0.20, 0.45, 0.05, 0.30], dtype=np.float32),
+            np.array([0.40, 0.35, 0.05, 0.20], dtype=np.float32),
+            np.array([0.10, 0.55, 0.10, 0.25], dtype=np.float32),
+        )
+        for is_final in (False, True):
+            for probs in candidates:
+                label = punctuator._decode_label(
+                    probs, is_final_token=is_final, comma_idx=2, zero_idx=0
+                )
+                self.assertNotEqual(label, "?")
+                self.assertIn(label, {"0", ".", ","})
+
+    def test_join_chunks_inserts_space_only_between_ascii_alnum_boundaries(self) -> None:
+        self.assertEqual(transcribe._join_chunks(["MacBook", "Pro"]), "MacBook Pro")
+        self.assertEqual(transcribe._join_chunks(["今日は", "晴れ"]), "今日は晴れ")
+        self.assertEqual(transcribe._join_chunks(["API", "を使う"]), "APIを使う")
+        self.assertEqual(transcribe._join_chunks(["", "テスト", ""]), "テスト")
+
+
+    def test_labels_rescues_missing_final_period_on_long_utterance_with_supporting_prob(self) -> None:
+        import numpy as np
+
+        utterance = "またここに書いてあるこのスペースの内容も古くなっていないか定期的に検査するようにして"
+
+        class FakeEncoded:
+            def __init__(self, n: int) -> None:
+                self.ids = list(range(10, 10 + n))
+                self.offsets = [(i, i + 1) for i in range(n)]
+
+        class FakeTokenizer:
+            def encode(self, value: str, add_special_tokens: bool = False) -> FakeEncoded:
+                return FakeEncoded(len(value))
+
+        class FakeSession:
+            def run(self, _out, feed):
+                n = len(feed["input_ids"][0]) - 2
+                logits = np.zeros((1, n + 2, 3), dtype=np.float32)
+                logits[:, :, 0] = 5.0
+                # Final token: '0' narrowly beats '.', but '.' prob (~0.35) supports terminal period rescue.
+                logits[0, n, 0] = 1.0
+                logits[0, n, 1] = 0.5
+                logits[0, n, 2] = -2.0
+                return [logits]
+
+        punctuator = horizon_punctuation.Punctuator.__new__(horizon_punctuation.Punctuator)
+        punctuator.np = np
+        punctuator.tokenizer = FakeTokenizer()
+        punctuator.session = FakeSession()
+        punctuator._input_names = ("input_ids", "attention_mask")
+        punctuator.id2label = {"0": "0", "1": ".", "2": ","}
+        punctuator.bos = 2
+        punctuator.eos = 1
+
+        labels = punctuator._labels(utterance)
+        self.assertEqual(labels[len(utterance)], ".")
+
+        # Short utterances (< 18 chars) must NOT force a period when '0' wins.
+        short_labels = punctuator._labels("確認して")
+        self.assertEqual(short_labels[4], "0")
+
+    def test_labels_suppresses_dense_low_confidence_commas_while_keeping_high_confidence_lists(self) -> None:
+        import numpy as np
+
+        utterance = "構成とかいろんなそういうところまaiに考えてもらう"
+
+        class FakeEncoded:
+            def __init__(self, n: int) -> None:
+                self.ids = list(range(10, 10 + n))
+                self.offsets = [(i, i + 1) for i in range(n)]
+
+        class FakeTokenizer:
+            def encode(self, value: str, add_special_tokens: bool = False) -> FakeEncoded:
+                return FakeEncoded(len(value))
+
+        class FakeSession:
+            def run(self, _out, feed):
+                n = len(feed["input_ids"][0]) - 2
+                logits = np.zeros((1, n + 2, 3), dtype=np.float32)
+                logits[:, :, 0] = 5.0
+                # Pos 4 ('か' after '構成とか'): strong comma (prob > 0.90) -> keep.
+                logits[0, 4, 0] = -1.0
+                logits[0, 4, 2] = 3.0
+                # Pos 8 ('な' after 'いろんな', gap=4): moderate comma (prob ~0.58) -> suppress dense comma.
+                logits[0, 8, 0] = 0.7
+                logits[0, 8, 1] = -2.0
+                logits[0, 8, 2] = 1.1
+                # Pos 16 ('ま', gap=8 from pos 4): strong comma -> keep.
+                logits[0, 16, 0] = -1.0
+                logits[0, 16, 2] = 3.0
+                # Pos 18 ('i', gap=2 from pos 16): high-confidence comma (prob > 0.90) -> keep.
+                logits[0, 18, 0] = -1.0
+                logits[0, 18, 2] = 3.0
+                return [logits]
+
+        punctuator = horizon_punctuation.Punctuator.__new__(horizon_punctuation.Punctuator)
+        punctuator.np = np
+        punctuator.tokenizer = FakeTokenizer()
+        punctuator.session = FakeSession()
+        punctuator._input_names = ("input_ids", "attention_mask")
+        punctuator.id2label = {"0": "0", "1": ".", "2": ","}
+        punctuator.bos = 2
+        punctuator.eos = 1
+
+        labels = punctuator._labels(utterance)
+        self.assertEqual(labels[4], ",")
+        self.assertEqual(labels[8], "0")
+        self.assertEqual(labels[16], ",")
+        self.assertEqual(labels[18], ",")
+
+    def test_insert_predictions_blocks_comma_immediately_after_adnominal_modifier(self) -> None:
+        text = "いろんなそういうところ"
+        cleaned, positions = horizon_punctuation.prepare(text)
+        result = horizon_punctuation.insert_predictions(
+            text, cleaned, positions, {4: ",", len(cleaned): "."}
+        )
+        self.assertEqual(result, "いろんなそういうところ。")
+
 
 if __name__ == "__main__":
     unittest.main()
