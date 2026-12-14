@@ -25,6 +25,7 @@ class TranscriptionPipeline {
         transcriptionConfiguration: TranscriptionRuntimeConfiguration,
         session: TranscriptionSession?,
         vocabulary: RecordingVocabulary,
+        screenContext: ScreenContextSnapshot? = nil,
         sendAfterPaste: Bool = false,
         onStateChange: @escaping (RecordingState) -> Void,
         onProgress: (@Sendable (TranscriptionProgress) -> Void)? = nil,
@@ -86,6 +87,10 @@ class TranscriptionPipeline {
             if shouldCancel() {
                 await finishCanceledTranscription()
                 return
+            }
+
+            if ScreenContextSettings.isEnabled(), let screenContext {
+                text = ScreenContextCorrector().correct(text, using: screenContext)
             }
 
             if UserDefaults.standard.bool(forKey: "IsTextFormattingEnabled") {

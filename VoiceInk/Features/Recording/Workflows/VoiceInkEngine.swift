@@ -26,6 +26,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
     private var activePipelineTask: Task<Void, Never>?
     private var activePipelineTranscriptionID: UUID?
     private var canceledPipelineTranscriptionIDs = Set<UUID>()
+    private var screenContextCaptureTask: Task<ScreenContextSnapshot?, Never>?
 
     let recorder = Recorder()
     var recordedFile: URL? = nil
@@ -126,11 +127,13 @@ class VoiceInkEngine: NSObject, ObservableObject {
                     }
                     NotificationCenter.default.post(name: .transcriptionCreated, object: transcription)
 
+                    let screenContext = await resolveScreenContextSnapshot(timeoutNanoseconds: 200_000_000)
                     await runPipeline(
                         on: transcription,
                         audioURL: audioURL,
                         transcriptionConfiguration: transcriptionConfiguration,
                         session: session,
+                        screenContext: screenContext,
                         sendAfterPaste: sendAfterPaste
                     )
                 } else {
@@ -200,6 +203,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
                             self.startRecordingGuards(for: startID)
                             // Overlap cold worker boot (Python + HaaS + Horizon + warmup) with user speech.
                             LocalHaasRuntime.shared.prewarmIfReady()
+                            self.startScreenContextCaptureIfEnabled()
 
                             // Only retire the previous paste session once recording has actually started.
                             if AutoLearnSettings.isEnabled {
@@ -312,7 +316,35 @@ class VoiceInkEngine: NSObject, ObservableObject {
     }
 
     // Retained for VoiceInkEngine+Fork.swift compatibility.
-    func clearActiveRecordingContext() {}
+    func clearActiveRecordingContext() {
+        screenContextCaptureTask?.cancel()
+        screenContextCaptureTask = nil
+    }
+
+    private func startScreenContextCaptureIfEnabled() {
+        clearActiveRecordingContext()
+        guard ScreenContextSettings.isEnabled() else { return }
+        let allowOCR = ScreenContextSettings.isOCRFallbackEnabled()
+        screenContextCaptureTask = Task {
+            await ScreenContextCaptureService.shared.captureCurrentContext(allowOCRFallback: allowOCR)
+        }
+    }
+
+    private func resolveScreenContextSnapshot(timeoutNanoseconds: UInt64) async -> ScreenContextSnapshot? {
+        guard let task = screenContextCaptureTask else { return nil }
+        screenContextCaptureTask = nil
+        return await withTaskGroup(of: ScreenContextSnapshot?.self) { group in
+            group.addTask { await task.value }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: timeoutNanoseconds)
+                return nil
+            }
+            let result = await group.next() ?? nil
+            group.cancelAll()
+            task.cancel()
+            return result
+        }
+    }
 
     // MARK: - Pipeline Dispatch
 
@@ -328,6 +360,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
         audioURL: URL,
         transcriptionConfiguration: TranscriptionRuntimeConfiguration?,
         session: TranscriptionSession?,
+        screenContext: ScreenContextSnapshot? = nil,
         sendAfterPaste: Bool
     ) async {
         guard let transcriptionConfiguration else {
@@ -359,6 +392,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
                 transcriptionConfiguration: transcriptionConfiguration,
                 session: session,
                 vocabulary: vocabulary,
+                screenContext: screenContext,
                 sendAfterPaste: sendAfterPaste,
                 onStateChange: { [weak self] state in
                     guard let self, self.activePipelineTranscriptionID == transcriptionID else { return }
@@ -543,6 +577,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
         cancelRecordingGuards()
         cancelRecordingSpeechGate()
         logger.notice("cleanupResources: releasing model resources")
+        clearActiveRecordingContext()
         activeRecordingStartID = nil
         await serviceRegistry.cleanup()
         logger.notice("cleanupResources: completed")

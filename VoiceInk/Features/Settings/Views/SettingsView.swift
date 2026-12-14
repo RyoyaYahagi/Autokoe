@@ -1,5 +1,6 @@
 import Carbon.HIToolbox
 import Cocoa
+import CoreGraphics
 import SwiftUI
 
 @MainActor
@@ -20,6 +21,8 @@ struct SettingsView: View {
     @AppStorage(AppLanguagePreference.userDefaultsKey) private var appLanguagePreference = AppLanguagePreference
         .systemValue
     @AppStorage(FinishAndSendSettings.key) private var finishAndSendKey = FinishAndSendKey.none.rawValue
+    @AppStorage(ScreenContextSettings.enabledKey) private var screenContextEnabled = false
+    @AppStorage(ScreenContextSettings.ocrFallbackEnabledKey) private var screenContextOCRFallbackEnabled = false
     @State private var showResetOnboardingAlert = false
     @State private var showLanguageRestartAlert = false
     @State private var cancelRecordingShortcutRecorderResetID = 0
@@ -140,6 +143,31 @@ struct SettingsView: View {
         Form {
             Section("Local Transcription") {
                 LocalHaasSetupCard()
+            }
+
+            Section("Screen Context") {
+                Toggle("ローカル画面文脈による同音異義語・誤変換補正", isOn: $screenContextEnabled)
+                Text("録音開始時の前面ウィンドウからオンデバイスで文脈を読み取り、同音異義語や専門用語の変換精度を高めます。内容はメモリ内のみに保持し、保存・外部送信は一切行いません。パスワード管理アプリやプライベートウィンドウは自動的に除外されます。")
+                    .settingsDescription()
+
+                if screenContextEnabled {
+                    Toggle("アクセシビリティで取得できない場合に画面キャプチャ＋OCR を使用", isOn: $screenContextOCRFallbackEnabled)
+                    let hasScreenRecordingPermission = CGPreflightScreenCaptureAccess()
+                    LabeledContent("画面収録権限") {
+                        HStack(spacing: 8) {
+                            Label(
+                                hasScreenRecordingPermission ? "許可済み" : "未許可",
+                                systemImage: hasScreenRecordingPermission ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                            )
+                            .foregroundStyle(hasScreenRecordingPermission ? .green : .secondary)
+                            Button("システム設定を開く") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         .formStyle(.grouped)

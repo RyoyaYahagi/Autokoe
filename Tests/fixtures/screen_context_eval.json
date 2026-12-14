@@ -1,0 +1,440 @@
+{
+  "cases": [
+    {
+      "id": "pos_kanji_01",
+      "group": "positive",
+      "category": "kanji_homophone",
+      "asr": "このAPIの使用を確認してください",
+      "expected": "このAPIの仕様を確認してください",
+      "context": {
+        "windowTitle": "API仕様書 - Docs",
+        "focusedText": "REST APIの仕様を定義する。入力パラメータの仕様変更に注意。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_kanji_02",
+      "group": "positive",
+      "category": "kanji_homophone",
+      "asr": "データベースの以降作業を進めます",
+      "expected": "データベースの移行作業を進めます",
+      "context": {
+        "windowTitle": "DB移行計画",
+        "focusedText": "本番DBの移行手順と移行チェックリスト",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_kanji_03",
+      "group": "positive",
+      "category": "kanji_homophone",
+      "asr": "対照となるファイルを選びます",
+      "expected": "対象となるファイルを選びます",
+      "context": {
+        "windowTitle": "対象ファイル一覧",
+        "focusedText": "処理対象のファイルと対象ディレクトリ",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_kanji_04",
+      "group": "positive",
+      "category": "kanji_homophone",
+      "asr": "会議テストを追加しておきます",
+      "expected": "回帰テストを追加しておきます",
+      "context": {
+        "windowTitle": "PR #12 回帰テスト追加",
+        "focusedText": "回帰テストをCIで回す。既存の回帰を防ぐ。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_kanji_05",
+      "group": "positive",
+      "category": "kanji_homophone",
+      "asr": "実機で現象を実行しました",
+      "expected": "実機で検証を実行しました",
+      "context": {
+        "windowTitle": "検証レポート",
+        "focusedText": "Mac実機での検証手順と検証結果",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_kanji_06",
+      "group": "positive",
+      "category": "kanji_homophone",
+      "asr": "フォルダの校正を見直しましょう",
+      "expected": "フォルダの構成を見直しましょう",
+      "context": {
+        "windowTitle": "ディレクトリ構成案",
+        "focusedText": "プロジェクト構成とモジュール構成の整理",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_kanji_07",
+      "group": "positive",
+      "category": "kanji_homophone",
+      "asr": "新しい実相をレビューお願いします",
+      "expected": "新しい実装をレビューお願いします",
+      "context": {
+        "windowTitle": "機能実装 PR",
+        "focusedText": "Stage 1の実装と単体テストの実装",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_kanji_08",
+      "group": "positive",
+      "category": "kanji_homophone",
+      "asr": "アップルの交渉が通りました",
+      "expected": "アップルの公証が通りました",
+      "context": {
+        "windowTitle": "DMG公証手順",
+        "focusedText": "notarytoolで公証を申請し公証済みDMGを作成",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_kanji_09",
+      "group": "positive",
+      "category": "kanji_homophone",
+      "asr": "ローカルの動機を止めています",
+      "expected": "ローカルの同期を止めています",
+      "context": {
+        "windowTitle": "同期設定",
+        "focusedText": "バックグラウンド同期とデータ同期の状態",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_kanji_10",
+      "group": "positive",
+      "category": "kanji_homophone",
+      "asr": "単調性製薬をモデルに入れます",
+      "expected": "単調性制約をモデルに入れます",
+      "context": {
+        "windowTitle": "制約条件設計",
+        "focusedText": "物理的な単調性制約と入力制約の定義",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_kanji_11",
+      "group": "positive",
+      "category": "kanji_homophone",
+      "asr": "外部異存を減らしたいです",
+      "expected": "外部依存を減らしたいです",
+      "context": {
+        "windowTitle": "依存関係整理",
+        "focusedText": "SwiftPM依存とネイティブ依存の棚卸し",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_kanji_12",
+      "group": "positive",
+      "category": "kanji_homophone",
+      "asr": "血合テストがすべて通りました",
+      "expected": "結合テストがすべて通りました",
+      "context": {
+        "windowTitle": "結合テスト結果",
+        "focusedText": "E2E結合テストの実行ログ",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_kanji_13",
+      "group": "positive",
+      "category": "kanji_homophone",
+      "asr": "バイナリの書名を検証します",
+      "expected": "バイナリの署名を検証します",
+      "context": {
+        "windowTitle": "コード署名設定",
+        "focusedText": "Developer ID署名と署名検証",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_kanji_14",
+      "group": "positive",
+      "category": "kanji_homophone",
+      "asr": "配列処理で高速化できます",
+      "expected": "並列処理で高速化できます",
+      "context": {
+        "windowTitle": "並列実行設計",
+        "focusedText": "非同期並列タスクと並列ワーカー",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_tech_01",
+      "group": "positive",
+      "category": "katakana_to_tech",
+      "asr": "ギットハブにプルリクを出します",
+      "expected": "GitHubにプルリクを出します",
+      "context": {
+        "windowTitle": "GitHub - Autokoe",
+        "focusedText": "GitHub ActionsとGitHub Releases",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_tech_02",
+      "group": "positive",
+      "category": "katakana_to_tech",
+      "asr": "ドッカーコンテナで動かします",
+      "expected": "Dockerコンテナで動かします",
+      "context": {
+        "windowTitle": "Docker Desktop",
+        "focusedText": "DockerイメージをビルドしてDocker上で起動",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_tech_03",
+      "group": "positive",
+      "category": "katakana_to_tech",
+      "asr": "オートコエのビルドが通りました",
+      "expected": "Autokoeのビルドが通りました",
+      "context": {
+        "windowTitle": "Autokoe - Xcode",
+        "focusedText": "Autokoe.appのビルドとAutokoe.dmg作成",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_tech_04",
+      "group": "positive",
+      "category": "katakana_to_tech",
+      "asr": "クロードにコードを見てもらいます",
+      "expected": "Claudeにコードを見てもらいます",
+      "context": {
+        "windowTitle": "Claude Code",
+        "focusedText": "Claudeで差分レビューを実行",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_tech_05",
+      "group": "positive",
+      "category": "katakana_to_tech",
+      "asr": "オンエックス形式で出力します",
+      "expected": "ONNX形式で出力します",
+      "context": {
+        "windowTitle": "ONNX Runtime",
+        "focusedText": "model_quantized.onnxをONNXランタイムで推論",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_tech_06",
+      "group": "positive",
+      "category": "katakana_to_tech",
+      "asr": "スイフトの単体テストを書きます",
+      "expected": "Swiftの単体テストを書きます",
+      "context": {
+        "windowTitle": "Swift 6.2 Migration",
+        "focusedText": "SwiftテストとSwiftパッケージ",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_chrome_01",
+      "group": "negative",
+      "category": "ui_chrome_noise",
+      "asr": "明日の予定を接底します",
+      "expected": "明日の予定を接底します",
+      "context": {
+        "windowTitle": "設定",
+        "focusedText": "設定 保存 表示 編集 検索 ファイル",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_chrome_02",
+      "group": "negative",
+      "category": "ui_chrome_noise",
+      "asr": "その意見に保尊はありません",
+      "expected": "その意見に保尊はありません",
+      "context": {
+        "windowTitle": "ドキュメント",
+        "focusedText": "ファイル 編集 表示 保存 キャンセル 閉じる",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_chrome_03",
+      "group": "negative",
+      "category": "ui_chrome_noise",
+      "asr": "資料の氷字を直しました",
+      "expected": "資料の氷字を直しました",
+      "context": {
+        "windowTitle": "表示オプション",
+        "focusedText": "表示 設定 検索 ヘルプ ウィンドウ",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_chrome_04",
+      "group": "negative",
+      "category": "ui_chrome_noise",
+      "asr": "新しい建策を考えました",
+      "expected": "新しい建策を考えました",
+      "context": {
+        "windowTitle": "検索",
+        "focusedText": "検索 フィルタ 設定 編集",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_ambig_01",
+      "group": "negative",
+      "category": "homophone_ambiguity",
+      "asr": "対照群との比較を行います",
+      "expected": "対照群との比較を行います",
+      "context": {
+        "windowTitle": "対象と対照の比較",
+        "focusedText": "実験対象と対照群の差分を評価する。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_ambig_02",
+      "group": "negative",
+      "category": "homophone_ambiguity",
+      "asr": "ツールの使用方法を説明します",
+      "expected": "ツールの使用方法を説明します",
+      "context": {
+        "windowTitle": "仕様と使用ガイド",
+        "focusedText": "基本仕様および使用上の注意事項",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_ambig_03",
+      "group": "negative",
+      "category": "homophone_ambiguity",
+      "asr": "定例会議の議事録です",
+      "expected": "定例会議の議事録です",
+      "context": {
+        "windowTitle": "回帰テスト会議",
+        "focusedText": "回帰分析と定例会議のメモ",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_ambig_04",
+      "group": "negative",
+      "category": "homophone_ambiguity",
+      "asr": "来週以降に対応します",
+      "expected": "来週以降に対応します",
+      "context": {
+        "windowTitle": "移行スケジュール（来週以降）",
+        "focusedText": "移行作業は来週以降に実施予定",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_bg_01",
+      "group": "negative",
+      "category": "background_ocr_noise",
+      "asr": "午後の会議を始めます",
+      "expected": "午後の会議を始めます",
+      "context": {
+        "windowTitle": "Slack - general",
+        "focusedText": "こんにちは、これから打ち合わせです。",
+        "ocrText": "別タブ: 回帰"
+      }
+    },
+    {
+      "id": "neg_bg_02",
+      "group": "negative",
+      "category": "background_ocr_noise",
+      "asr": "新しいツールを使用します",
+      "expected": "新しいツールを使用します",
+      "context": {
+        "windowTitle": "メモ",
+        "focusedText": "本日の作業記録を書きます。",
+        "ocrText": "背景ウィンドウ: 仕様"
+      }
+    },
+    {
+      "id": "neg_bg_03",
+      "group": "negative",
+      "category": "background_ocr_noise",
+      "asr": "文章の校正をお願いできますか",
+      "expected": "文章の校正をお願いできますか",
+      "context": {
+        "windowTitle": "メール作成",
+        "focusedText": "原稿のチェックを依頼します。",
+        "ocrText": "サイドバー: 構成"
+      }
+    },
+    {
+      "id": "neg_bg_04",
+      "group": "negative",
+      "category": "background_ocr_noise",
+      "asr": "先方と交渉を進めています",
+      "expected": "先方と交渉を進めています",
+      "context": {
+        "windowTitle": "営業チャット",
+        "focusedText": "条件について先方へ連絡済み。",
+        "ocrText": "隅の通知: 公証"
+      }
+    },
+    {
+      "id": "neg_short_01",
+      "group": "negative",
+      "category": "short_hiragana_guard",
+      "asr": "まだ終わってないよね",
+      "expected": "まだ終わってないよね",
+      "context": {
+        "windowTitle": "雑談",
+        "focusedText": "終わってないんよね。まだ終わってないんよね。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_short_02",
+      "group": "negative",
+      "category": "short_hiragana_guard",
+      "asr": "きょうはきをきります",
+      "expected": "きょうはきをきります",
+      "context": {
+        "windowTitle": "木の図鑑",
+        "focusedText": "木と木の間を歩く。木が大きい。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_priv_01",
+      "group": "negative",
+      "category": "privacy_blocked",
+      "asr": "このAPIの使用を確認します",
+      "expected": "このAPIの使用を確認します",
+      "context": {
+        "bundleIdentifier": "com.1password.1password",
+        "isSecureInput": true,
+        "windowTitle": "API仕様 - 1Password",
+        "focusedText": "API仕様と仕様メモ",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_priv_02",
+      "group": "negative",
+      "category": "privacy_blocked",
+      "asr": "ギットハブのトークンを更新します",
+      "expected": "ギットハブのトークンを更新します",
+      "context": {
+        "bundleIdentifier": "com.apple.Safari",
+        "isSecureInput": false,
+        "windowTitle": "GitHub - Private Browsing",
+        "focusedText": "GitHub Personal Access Token",
+        "ocrText": ""
+      }
+    }
+  ]
+}

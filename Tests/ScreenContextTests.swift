@@ -1,0 +1,149 @@
+import Foundation
+
+private func require(_ condition: @autoclosure () -> Bool, _ message: String) {
+    if !condition() {
+        fputs("FAIL: \(message)\n", stderr)
+        exit(1)
+    }
+}
+
+private struct MockReranker: ScreenContextReranker {
+    let pick: String
+    func rerank(candidates: [String], leftContext: String, rightContext: String) -> String? {
+        candidates.contains(pick) ? pick : nil
+    }
+}
+
+@main
+struct ScreenContextTestsMain {
+    static func main() {
+        // 1. Privacy Guard
+        require(
+            ScreenContextPrivacyGuard.shouldBlock(bundleIdentifier: "com.apple.Notes", windowTitle: "Memo", isSecureInput: true),
+            "secure input must always be blocked"
+        )
+        require(
+            ScreenContextPrivacyGuard.shouldBlock(bundleIdentifier: "com.1password.1password", windowTitle: "Vault", isSecureInput: false),
+            "1Password must be blocked"
+        )
+        require(
+            ScreenContextPrivacyGuard.shouldBlock(bundleIdentifier: "com.apple.Safari", windowTitle: "GitHub - Private Browsing", isSecureInput: false),
+            "private browsing window must be blocked"
+        )
+        require(
+            ScreenContextPrivacyGuard.shouldBlock(bundleIdentifier: "com.google.Chrome", windowTitle: "シークレット ウィンドウ", isSecureInput: false),
+            "Japanese incognito window must be blocked"
+        )
+        require(
+            !ScreenContextPrivacyGuard.shouldBlock(bundleIdentifier: "com.apple.dt.Xcode", windowTitle: "Autokoe.xcodeproj", isSecureInput: false),
+            "normal editor window must be allowed"
+        )
+        print("PASS ScreenContextPrivacyGuard")
+
+        // 2. Snapshot TTL & truncation
+        let now = Date()
+        let longText = String(repeating: "あ", count: 600)
+        let snap = ScreenContextSnapshot(
+            appName: "Xcode",
+            bundleIdentifier: "com.apple.dt.Xcode",
+            windowTitle: "API仕様書",
+            focusedSurroundingText: longText,
+            source: .accessibility,
+            capturedAt: now,
+            ttl: 45
+        )
+        require(snap.focusedSurroundingText?.count == 400, "focused text must be capped at 400 chars")
+        require(snap.isValid(at: now.addingTimeInterval(30)), "snapshot within TTL must be valid")
+        require(!snap.isValid(at: now.addingTimeInterval(46)), "snapshot past TTL must be expired")
+        print("PASS ScreenContextSnapshot TTL and bounds")
+
+        // 3. Corrector: Positive homophone improvement
+        let corrector = ScreenContextCorrector()
+        let specSnap = ScreenContextSnapshot(
+            bundleIdentifier: "com.apple.dt.Xcode",
+            windowTitle: "API仕様書",
+            focusedSurroundingText: "REST APIの仕様を定義する。",
+            source: .accessibility,
+            capturedAt: now
+        )
+        let corrected1 = corrector.correct("このAPIの使用を確認してください", using: specSnap, now: now)
+        require(corrected1 == "このAPIの仕様を確認してください", "expected 仕様, got: \(corrected1)")
+
+        let migrationSnap = ScreenContextSnapshot(
+            bundleIdentifier: "com.apple.dt.Xcode",
+            windowTitle: "DB移行計画",
+            focusedSurroundingText: "データベースの移行手順",
+            source: .accessibility,
+            capturedAt: now
+        )
+        let corrected2 = corrector.correct("データベースの以降作業を進めます", using: migrationSnap, now: now)
+        require(corrected2 == "データベースの移行作業を進めます", "expected 移行, got: \(corrected2)")
+
+        // 4. Corrector: Ambiguity abstention & Stage 2 reranker hook
+        let ambigSnap = ScreenContextSnapshot(
+            bundleIdentifier: "com.apple.Notes",
+            windowTitle: "対象と対照の比較",
+            focusedSurroundingText: "実験対象と対照群の差分",
+            source: .accessibility,
+            capturedAt: now
+        )
+        let abstained = corrector.correct("対照群との比較を行います", using: ambigSnap, now: now)
+        require(abstained == "対照群との比較を行います", "ambiguous homophones must abstain, got: \(abstained)")
+
+        let rerankedCorrector = ScreenContextCorrector(reranker: MockReranker(pick: "対象"))
+        let reranked = rerankedCorrector.correct("対照群との比較を行います", using: ambigSnap, now: now)
+        require(reranked == "対象群との比較を行います", "Stage 2 reranker hook must resolve ambiguity when provided")
+
+        // 5. Corrector: UI chrome stoplist, low-salience OCR suppression, hiragana protection, privacy block
+        let chromeSnap = ScreenContextSnapshot(
+            bundleIdentifier: "com.apple.TextEdit",
+            windowTitle: "設定",
+            focusedSurroundingText: "設定 保存 表示 編集 検索 ファイル",
+            source: .accessibility,
+            capturedAt: now
+        )
+        require(
+            corrector.correct("明日の予定を接底します", using: chromeSnap, now: now) == "明日の予定を接底します",
+            "UI chrome stoplist must prevent overcorrection"
+        )
+
+        let bgOcrSnap = ScreenContextSnapshot(
+            bundleIdentifier: "com.tinyspeck.slackmacgap",
+            windowTitle: "Slack",
+            focusedSurroundingText: "午後の打ち合わせ",
+            ocrText: "仕様",
+            source: .accessibilityAndOCR,
+            capturedAt: now
+        )
+        require(
+            corrector.correct("新しいツールを使用します", using: bgOcrSnap, now: now) == "新しいツールを使用します",
+            "single low-weight background OCR hit must not overwrite"
+        )
+
+        let hiraSnap = ScreenContextSnapshot(
+            bundleIdentifier: "com.apple.Notes",
+            windowTitle: "メモ",
+            focusedSurroundingText: "まだ終わってないんよね",
+            source: .accessibility,
+            capturedAt: now
+        )
+        require(
+            corrector.correct("まだ終わってないよね", using: hiraSnap, now: now) == "まだ終わってないよね",
+            "hiragana colloquial endings must never be overwritten"
+        )
+
+        let blockedSnap = ScreenContextSnapshot(
+            bundleIdentifier: "com.1password.1password",
+            windowTitle: "API仕様書",
+            focusedSurroundingText: "API仕様",
+            source: .accessibility,
+            isSecureInput: true,
+            capturedAt: now
+        )
+        require(
+            corrector.correct("このAPIの使用を確認します", using: blockedSnap, now: now) == "このAPIの使用を確認します",
+            "privacy-blocked snapshot must never modify text"
+        )
+        print("PASS ScreenContextCorrector guards and reranker hook")
+    }
+}
