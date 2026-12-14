@@ -5,7 +5,7 @@ LOCAL_CODESIGN_IDENTITY ?= Apple Development
 APP_OUTPUT_DIR ?= $(HOME)/Downloads
 RUN_APP_NAME ?= Autokoe
 
-.PHONY: all clean setup build local check healthcheck help dev run release-setup personal-dmg package-dmg test test-offline test-python
+.PHONY: all clean setup build local check healthcheck help dev run personal-dmg package-dmg test test-offline test-python
 
 # Default target
 all: check build
@@ -97,10 +97,6 @@ run:
 		fi; \
 	fi
 
-# Store Apple's notarization credentials securely in Keychain.
-release-setup:
-	@./scripts/setup-release-notarization.sh
-
 # Offline test suites (UI/Accessibility and real-model smoke tests remain opt-in scripts)
 OFFLINE_SWIFT_TESTS := \
 	Tests/run-auto-learn-app-health-tests.sh \
@@ -142,7 +138,8 @@ help:
 	@echo "    APP_OUTPUT_DIR=<directory> selects where the built app is copied"
 	@echo "  run                Launch the built Autokoe app"
 	@echo "  dev                Build and run the app (for development)"
-	@echo "  release-setup      Store notarization credentials in Keychain"
+	@echo "  package-dmg        Package an existing Autokoe.app into a DMG"
+	@echo "  personal-dmg       Build, Developer ID sign, notarize, and package a DMG"
 	@echo "  all                Run full build process (default)"
 	@echo "  test               Run offline Python and Swift test suites (alias for test-offline)"
 	@echo "  test-offline       Run offline Python and Swift unit tests"

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct LocalHaasSetupCard: View {
@@ -25,6 +26,16 @@ struct LocalHaasSetupCard: View {
             }
             if let message = runtime.errorMessage {
                 Text(message).font(.caption).foregroundStyle(.red)
+            }
+            HStack(spacing: 8) {
+                Button("モデルフォルダを開く") {
+                    try? FileManager.default.createDirectory(at: runtime.modelsURL, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(runtime.modelsURL)
+                }
+                Button("再確認") {
+                    Task { await runtime.refreshStatus() }
+                }
+                .disabled(runtime.isDownloading)
             }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {

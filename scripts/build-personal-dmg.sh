@@ -3,19 +3,23 @@ set -euo pipefail
 
 # Builds a Developer ID-signed, notarized DMG for personal distribution.
 # Requires a "Developer ID Application" certificate and, for notarytool, either a
-# keychain profile (VOICEINK_NOTARY_PROFILE) or an App Store Connect API key
-# (VOICEINK_NOTARY_KEY, _KEY_ID, _ISSUER). Notarization uploads the DMG to Apple;
+# keychain profile (AUTOKOE_NOTARY_PROFILE / VOICEINK_NOTARY_PROFILE) or an App Store Connect API key
+# (AUTOKOE_NOTARY_KEY, _KEY_ID, _ISSUER; VOICEINK_* supported as fallback). Notarization uploads the DMG to Apple;
 # no public release is published.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-TEAM_ID="${VOICEINK_TEAM_ID:-$(awk -F ' = ' '/^DEVELOPMENT_TEAM = / {print $2; exit}' "$REPO_ROOT/LocalBuild.xcconfig")}"
-IDENTITY="${VOICEINK_DEVELOPER_IDENTITY:-Developer ID Application}"
-NOTARY_KEY="${VOICEINK_NOTARY_KEY:-}"
-NOTARY_KEY_ID="${VOICEINK_NOTARY_KEY_ID:-}"
-NOTARY_ISSUER="${VOICEINK_NOTARY_ISSUER:-}"
+TEAM_ID="${AUTOKOE_TEAM_ID:-${VOICEINK_TEAM_ID:-}}"
+if [[ -z "$TEAM_ID" && -f "$REPO_ROOT/LocalBuild.xcconfig" ]]; then
+    TEAM_ID="$(awk -F ' = ' '/^DEVELOPMENT_TEAM = / {print $2; exit}' "$REPO_ROOT/LocalBuild.xcconfig")"
+fi
+IDENTITY="${AUTOKOE_DEVELOPER_IDENTITY:-${VOICEINK_DEVELOPER_IDENTITY:-Developer ID Application}}"
+NOTARY_KEY="${AUTOKOE_NOTARY_KEY:-${VOICEINK_NOTARY_KEY:-}}"
+NOTARY_KEY_ID="${AUTOKOE_NOTARY_KEY_ID:-${VOICEINK_NOTARY_KEY_ID:-}}"
+NOTARY_ISSUER="${AUTOKOE_NOTARY_ISSUER:-${VOICEINK_NOTARY_ISSUER:-}}"
 OUTPUT_DIR="${AUTOKOE_DMG_OUTPUT:-${VOICEINK_DMG_OUTPUT:-$HOME/Downloads/Autokoe-dmg}}"
-NOTARY_PROFILE="${VOICEINK_NOTARY_PROFILE:-}"
+NOTARY_PROFILE="${AUTOKOE_NOTARY_PROFILE:-${VOICEINK_NOTARY_PROFILE:-}}"
+MAX_NOTARY_POLLS="${AUTOKOE_MAX_NOTARY_POLLS:-90}"
 SKIP_NOTARIZATION=0
 
 usage() {
@@ -33,11 +37,26 @@ USAGE
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --skip-notarization) SKIP_NOTARIZATION=1; shift ;;
-        --output) OUTPUT_DIR="$2"; shift 2 ;;
+        --output)
+            if [[ $# -lt 2 || -z "$2" ]]; then
+                echo "error: --output requires a directory argument" >&2
+                usage >&2
+                exit 1
+            fi
+            OUTPUT_DIR="$2"; shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
     esac
 done
+
+if [[ ! -f "$REPO_ROOT/LocalBuild.xcconfig" ]]; then
+    echo "error: LocalBuild.xcconfig not found at $REPO_ROOT/LocalBuild.xcconfig" >&2
+    exit 1
+fi
+if [[ -z "$TEAM_ID" ]]; then
+    echo "error: DEVELOPMENT_TEAM is empty; set AUTOKOE_TEAM_ID or configure LocalBuild.xcconfig" >&2
+    exit 1
+fi
 
 cd "$REPO_ROOT"
 
@@ -52,9 +71,9 @@ MESSAGE
 fi
 
 if [[ "$SKIP_NOTARIZATION" -eq 0 && -z "$NOTARY_PROFILE" ]]; then
-    : "${NOTARY_KEY:?Set VOICEINK_NOTARY_KEY or VOICEINK_NOTARY_PROFILE}"
-    : "${NOTARY_KEY_ID:?Set VOICEINK_NOTARY_KEY_ID}"
-    : "${NOTARY_ISSUER:?Set VOICEINK_NOTARY_ISSUER}"
+    : "${NOTARY_KEY:?Set AUTOKOE_NOTARY_KEY or AUTOKOE_NOTARY_PROFILE}"
+    : "${NOTARY_KEY_ID:?Set AUTOKOE_NOTARY_KEY_ID}"
+    : "${NOTARY_ISSUER:?Set AUTOKOE_NOTARY_ISSUER}"
 fi
 NOTARY_ARGS=()
 if [[ -n "$NOTARY_PROFILE" ]]; then
@@ -64,7 +83,8 @@ else
 fi
 mkdir -p "$OUTPUT_DIR"
 ARCHIVE="$OUTPUT_DIR/Autokoe.xcarchive"
-DERIVED="${VOICEINK_DERIVED_DATA:-$OUTPUT_DIR/dd}"
+DERIVED="${AUTOKOE_DERIVED_DATA:-${VOICEINK_DERIVED_DATA:-$OUTPUT_DIR/dd}}"
+DISTRIBUTION_DIR="${AUTOKOE_DISTRIBUTION_DIR:-${VOICEINK_DISTRIBUTION_DIR:-$OUTPUT_DIR/distribution}}"
 EXPORT_DIR="$OUTPUT_DIR/export"
 rm -rf "$ARCHIVE" "$EXPORT_DIR"
 
@@ -80,7 +100,7 @@ if ! xcodebuild archive \
     -xcconfig LocalBuild.xcconfig \
     CODE_SIGN_STYLE=Automatic \
     DEVELOPMENT_TEAM="$TEAM_ID" \
-    ARCHS="${VOICEINK_ARCHS:-arm64}" ONLY_ACTIVE_ARCH=NO \
+    ARCHS="${AUTOKOE_ARCHS:-${VOICEINK_ARCHS:-arm64}}" ONLY_ACTIVE_ARCH=NO \
     -allowProvisioningUpdates \
     SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) LOCAL_BUILD' \
     -skipPackagePluginValidation \
@@ -129,11 +149,11 @@ codesign --verify --deep --strict --verbose=2 "$APP"
 echo "Preparing dependency notices and corresponding sources..."
 python3 "$SCRIPT_DIR/prepare-distribution.py" \
     --source-packages "$DERIVED/SourcePackages/checkouts" \
-    --cache "${VOICEINK_DISTRIBUTION_CACHE:-$OUTPUT_DIR/source-cache}" \
-    --output "$OUTPUT_DIR/distribution" --app "$APP"
+    --cache "${AUTOKOE_DISTRIBUTION_CACHE:-${VOICEINK_DISTRIBUTION_CACHE:-$OUTPUT_DIR/source-cache}}" \
+    --output "$DISTRIBUTION_DIR" --app "$APP"
 
 echo "Packaging DMG..."
-DMG=$(VOICEINK_DMG_SIGN_IDENTITY="$IDENTITY" "$SCRIPT_DIR/package-dmg.sh" "$APP" "$OUTPUT_DIR" | tail -n 1)
+DMG=$(AUTOKOE_DISTRIBUTION_DIR="$DISTRIBUTION_DIR" AUTOKOE_DMG_SIGN_IDENTITY="$IDENTITY" "$SCRIPT_DIR/package-dmg.sh" "$APP" "$OUTPUT_DIR" | tail -n 1)
 
 if [[ "$SKIP_NOTARIZATION" -eq 0 ]]; then
     echo "Submitting for notarization..."
@@ -148,11 +168,17 @@ if [[ "$SKIP_NOTARIZATION" -eq 0 ]]; then
 
     # --wait can time out on a slow connection even though Apple keeps processing,
     # so poll the submission instead of failing the whole build.
+    POLL_COUNT=0
     while true; do
+        POLL_COUNT=$((POLL_COUNT + 1))
+        if [[ "$POLL_COUNT" -gt "$MAX_NOTARY_POLLS" ]]; then
+            echo "error: notarization timed out after $MAX_NOTARY_POLLS polls ($SUBMISSION_ID)" >&2
+            exit 1
+        fi
         INFO=$(xcrun notarytool info "$SUBMISSION_ID" \
             "${NOTARY_ARGS[@]}" 2>&1)
         STATUS=$(printf '%s\n' "$INFO" | awk '/status: /{print $2; exit}')
-        echo "notarization status: ${STATUS:-unknown} ($SUBMISSION_ID)"
+        echo "notarization status: ${STATUS:-unknown} ($SUBMISSION_ID) [$POLL_COUNT/$MAX_NOTARY_POLLS]"
         case "$STATUS" in
             Accepted) break ;;
             Invalid|Rejected)

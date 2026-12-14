@@ -42,14 +42,8 @@ final class OnboardingFlowController {
 
     func refreshLocalHaasReadiness() {
         Task { @MainActor [weak self] in
-            let ready: Bool
-            do {
-                try await LocalHaasRuntime.shared.prepare()
-                ready = true
-            } catch {
-                ready = false
-            }
-            self?.coordinator.isLocalHaasReady = ready
+            await LocalHaasRuntime.shared.refreshStatus()
+            self?.coordinator.isLocalHaasReady = LocalHaasRuntime.shared.isReady
         }
     }
 
