@@ -1,0 +1,6 @@
+Haas-ja-v1.0
+Original model by Third Intelligence (https://huggingface.co/third-intelligence/Haas-ja-v1.0)
+Licensed under the Apache License, Version 2.0 (see Haas-ja-LICENSE).
+
+GGUF quantization (Haas-616M-ja-v1.0-Q4_K.gguf) by sakasegawa (https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF, revision 6b965d5007ba780585de51549d57a8c1c0d67c7e).
+This file is a VoiceInk attribution notice; the upstream repositories do not include a NOTICE file.
