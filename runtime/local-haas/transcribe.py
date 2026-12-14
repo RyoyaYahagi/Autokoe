@@ -181,7 +181,7 @@ class SpeechRecognizer:
             try:
                 piece = self.transcribe_samples(samples[start:end], rate)
             except Exception as error:
-                joined = ''.join(completed_texts)
+                joined = _join_chunks(completed_texts)
                 if joined.strip():
                     raise PartialTranscriptionError(
                         error,
@@ -200,7 +200,7 @@ class SpeechRecognizer:
                     elapsed_sec=time.monotonic() - started_at,
                     chunk_text=piece,
                 )
-        return ''.join(completed_texts), chunk_count
+        return _join_chunks(completed_texts), chunk_count
 
     def close(self):
         if self._model:
@@ -212,6 +212,18 @@ class SpeechRecognizer:
 
     def __exit__(self, exc_type, exc, tb):
         self.close()
+
+
+def _join_chunks(pieces):
+    out = []
+    for piece in pieces:
+        if not piece:
+            continue
+        # Insert a space only when adjacent chunks split ASCII words/numbers so Japanese stays unspaced.
+        if out and out[-1][-1].isascii() and out[-1][-1].isalnum() and piece[0].isascii() and piece[0].isalnum():
+            out.append(' ')
+        out.append(piece)
+    return ''.join(out)
 
 
 def recognize(library, model_path, audio_path):
