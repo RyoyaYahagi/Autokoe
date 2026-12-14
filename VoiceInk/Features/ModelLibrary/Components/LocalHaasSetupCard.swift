@@ -33,7 +33,10 @@ struct LocalHaasSetupCard: View {
                     NSWorkspace.shared.open(runtime.modelsURL)
                 }
                 Button("再確認") {
-                    Task { await runtime.refreshStatus() }
+                    Task {
+                        await runtime.refreshStatus()
+                        if runtime.isReady { onReady() }
+                    }
                 }
                 .disabled(runtime.isDownloading)
             }

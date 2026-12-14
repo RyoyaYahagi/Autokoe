@@ -2,9 +2,6 @@ import AppKit
 import Foundation
 import WebKit
 
-// The standalone harness only needs this policy dependency from AutoLearnTypes.
-enum AIProvider: String { case voiceInkRefine; var supportsEnhancement: Bool { true }; var defaultModel: String { "test" } }
-
 /// End-to-end check of Auto Learn against real WebKit editors.
 ///
 /// The test binary relaunches itself as a fixture app that shows a WKWebView
@@ -53,7 +50,7 @@ final class FixtureApp: NSObject, NSApplicationDelegate, WKNavigationDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "VoiceInk Auto Learn E2E"
+        window.title = "Autokoe Auto Learn E2E"
         window.contentView = webView
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

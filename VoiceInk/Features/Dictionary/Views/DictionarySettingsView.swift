@@ -4,6 +4,7 @@ struct DictionarySettingsView: View {
     @EnvironmentObject private var navigation: MainWindowNavigation
     @State private var selectedSection: DictionarySection = .replacements
     @State private var isSettingsPresented = false
+    @AppStorage(AutoLearnSettings.isEnabledKey) private var isAutoLearnDictionaryEnabled = true
     @AppStorage(AutoLearnSettings.hasFailureKey) private var hasAutoLearnFailure = false
     private let dictionaryInfoMessage: LocalizedStringKey =
         "Word Replacements run after transcription. Vocabulary helps Autokoe recognize names, technical terms, and unique spellings."
@@ -73,7 +74,7 @@ struct DictionarySettingsView: View {
             infoMessage: dictionaryInfoMessage
         ) {
             HStack(spacing: 8) {
-                if hasAutoLearnFailure {
+                if isAutoLearnDictionaryEnabled && hasAutoLearnFailure {
                     AppIconButton(
                         systemName: "exclamationmark.triangle.fill",
                         help: "Dictionary Auto Learn failed"
