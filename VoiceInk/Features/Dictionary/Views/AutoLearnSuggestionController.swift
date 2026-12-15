@@ -71,7 +71,7 @@ final class AutoLearnSuggestionController: ObservableObject {
             resizePanel()
             if let current = suggestions.first, current != suggestion,
                 errorMessage == nil, secondsRemaining == 0 {
-                resolve(approve: false)
+                hidePanel()
             }
         }
     }
@@ -96,11 +96,21 @@ final class AutoLearnSuggestionController: ObservableObject {
                 let remaining = clock.now.duration(to: deadline).components
                 self.secondsRemaining = max(0, Int(remaining.seconds) + (remaining.attoseconds > 0 ? 1 : 0))
                 if self.secondsRemaining == 0 {
-                    if self.errorMessage == nil { self.resolve(approve: false) }
+                    if self.errorMessage == nil { self.hidePanel() }
                     return
                 }
             }
         }
+    }
+
+    private func hidePanel() {
+        dismissTask?.cancel()
+        dismissTask = nil
+        dismissalDeadline = nil
+        errorMessage = nil
+        suggestions = []
+        panel?.close()
+        panel = nil
     }
 
     private func resizePanel() {
@@ -124,7 +134,7 @@ final class AutoLearnSuggestionController: ObservableObject {
         panel.contentView = hostingView
         panel.isFloatingPanel = true
         panel.becomesKeyOnlyIfNeeded = true
-        panel.level = .floating
+        panel.level = .statusBar
         panel.backgroundColor = .clear
         panel.appearance = nil
         panel.isOpaque = false

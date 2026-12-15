@@ -93,10 +93,14 @@ enum CorrectionDiffEngine {
         ".", ",", "!", "?", ";", ":", "…", "。", "、", "！", "？",
     ]
     private static let leadingWrappers: Set<Character> = [
-        "\"", "“", "‘", "(", "[", "{",
+        "\"", "“", "‘", "(", "[", "{", "「", "『", "（", "【",
+    ]
+    private static let trailingWrappers: Set<Character> = [
+        "\"", "”", "’", ")", "]", "}", "」", "』", "）", "】",
     ]
     private static let structuralSeparators: Set<Character> = [
         ",", "!", "?", ";", ":", "…", "(", ")", "[", "]", "{", "}", "\"", "“", "”",
+        "「", "」", "『", "』", "（", "）", "【", "】",
     ]
 
     static func candidates(from revision: AutoLearnRevision) -> [DetectedCorrectionCandidate] {
@@ -448,7 +452,8 @@ enum CorrectionDiffEngine {
         while let first = result.first, leadingWrappers.contains(first) {
             result.removeFirst()
         }
-        while let last = result.last, trailingSentencePunctuation.contains(last) {
+        while let last = result.last,
+              trailingSentencePunctuation.contains(last) || trailingWrappers.contains(last) {
             result.removeLast()
         }
         return result
