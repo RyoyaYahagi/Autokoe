@@ -84,8 +84,22 @@ enum AutoLearnLocalReviewPolicy {
         {
             return true
         }
+        // 文脈依存の単漢字同音異義語（早→速、木→気、聞→聴、会→合 等）を除外する。
+        if original.count == 1 && target.count == 1
+            && sourceProfile.hasKanji && targetProfile.hasKanji
+        {
+            return true
+        }
 
-        let (coreSource, coreTarget) = trimmedDiffCore(original, target)
+        let (coreSource, coreTarget, sharedAffix) = trimmedDiffCoreWithSharedAffix(original, target)
+        if coreSource.count == 1 && coreTarget.count == 1
+            && japaneseScriptProfile(coreSource).hasKanji
+            && japaneseScriptProfile(coreTarget).hasKanji
+            && !sharedAffix.isEmpty
+            && japaneseScriptProfile(sharedAffix).isPureHiraganaLike
+        {
+            return true
+        }
         if !coreSource.isEmpty || !coreTarget.isEmpty {
             let neitherSideHasKatakana = !sourceProfile.hasKatakana && !targetProfile.hasKatakana
             func isDisallowedCore(_ text: String) -> Bool {
@@ -127,7 +141,7 @@ enum AutoLearnLocalReviewPolicy {
         return profile
     }
 
-    private static func trimmedDiffCore(_ lhs: String, _ rhs: String) -> (String, String) {
+    private static func trimmedDiffCoreWithSharedAffix(_ lhs: String, _ rhs: String) -> (String, String, String) {
         let a = Array(lhs)
         let b = Array(rhs)
         var prefix = 0
@@ -142,7 +156,8 @@ enum AutoLearnLocalReviewPolicy {
         }
         let coreA = String(a[prefix..<(a.count - suffix)])
         let coreB = String(b[prefix..<(b.count - suffix)])
-        return (coreA, coreB)
+        let shared = String(a[0..<prefix]) + String(a[(a.count - suffix)..<a.count])
+        return (coreA, coreB, shared)
     }
 
     private static let informalContractionExpansions: [String: [String]] = [
@@ -501,19 +516,58 @@ enum AutoLearnContextualReadingGate {
 
     private static func phoneticKey(_ text: String) -> String {
         var value = text
-        let replacements: [(String, String)] = [
-            ("ph", "f"), ("ck", "k"), ("ee", "i"), ("ea", "i"),
+        let digraphs: [(String, String)] = [
+            ("ph", "f"), ("qu", "kw"), ("ck", "k"), ("ee", "i"), ("ea", "i"),
             ("oo", "u"), ("ou", "o"), ("sh", "s"), ("ch", "c"),
-            ("th", "s"), ("er", "a"), ("or", "a"), ("ar", "a"), ("ur", "a"),
-            ("x", "ks"), ("v", "b"), ("l", "r"), ("q", "k"),
+            ("x", "ks"), ("v", "b"),
         ]
-        for (target, replacement) in replacements {
+        for (target, replacement) in digraphs {
             value = value.replacingOccurrences(of: target, with: replacement)
+        }
+        // Only reduce English r-colored vowels (er/or/ar/ur -> a) when not followed by a vowel,
+        // preserving Japanese romaji r-syllables (kurodo, kasoru, ansoropikku) and before l->r.
+        let vowels: Set<Character> = ["a", "e", "i", "o", "u"]
+        let rReducedChars = Array(value)
+        var rReduced = ""
+        var idx = 0
+        while idx < rReducedChars.count {
+            let ch = rReducedChars[idx]
+            if idx + 1 < rReducedChars.count,
+                (ch == "a" || ch == "e" || ch == "o" || ch == "u"),
+                rReducedChars[idx + 1] == "r"
+            {
+                let nextAfterR: Character? = (idx + 2 < rReducedChars.count) ? rReducedChars[idx + 2] : nil
+                if nextAfterR == nil || !vowels.contains(nextAfterR!) {
+                    rReduced.append("a")
+                    idx += 2
+                    continue
+                }
+            }
+            rReduced.append(ch)
+            idx += 1
+        }
+        rReduced = rReduced.replacingOccurrences(of: "l", with: "r")
+        let cChars = Array(rReduced)
+        var normalized = ""
+        for i in cChars.indices {
+            let ch = cChars[i]
+            if ch == "c" {
+                let next: Character? = (i + 1 < cChars.count) ? cChars[i + 1] : nil
+                if let next, next == "e" || next == "i" || next == "y" {
+                    normalized.append("s")
+                } else {
+                    normalized.append("k")
+                }
+            } else if ch == "q" {
+                normalized.append("k")
+            } else {
+                normalized.append(ch)
+            }
         }
         var collapsed = ""
         var previous: Character?
-        for character in value {
-            if character == previous, !"aeiou".contains(character) {
+        for character in normalized {
+            if character == previous, !vowels.contains(character) {
                 continue
             }
             collapsed.append(character)

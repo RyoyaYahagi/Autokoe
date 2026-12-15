@@ -67,8 +67,8 @@ struct AutoLearnCorrectionDiffTests {
                 "leading single-char katakana truncation must be rejected")
         require(!AutoLearnLocalReviewPolicy.accepts(source: "テスト", destination: "ト"),
                 "trailing single-char truncation must be rejected")
-        require(AutoLearnLocalReviewPolicy.accepts(source: "木", destination: "気"),
-                "single-char to distinct single-char replacement must remain accepted")
+        require(!AutoLearnLocalReviewPolicy.accepts(source: "木", destination: "気"),
+                "context-dependent single-kanji replacement 木 -> 気 must be rejected")
         print("PASS single-char truncation rejection")
 
         // Full-erase detection on blank snapshot must clear leftover prefix without breaking chat-send recovery.
@@ -192,8 +192,14 @@ struct AutoLearnCorrectionDiffTests {
                 "long sentence collapsing to single Japanese char must be rejected")
         require(!AutoLearnLocalReviewPolicy.accepts(source: "18番は根拠表もちゃんと書き換わってるんだっけ", destination: "確認"),
                 "extreme length collapse (20+ chars -> 2 chars) must be rejected")
-        require(AutoLearnLocalReviewPolicy.accepts(source: "早", destination: "速"),
-                "single-char Japanese homophone 早 -> 速 must remain accepted by policy")
+        require(!AutoLearnLocalReviewPolicy.accepts(source: "早", destination: "速"),
+                "context-dependent single-kanji homophone 早 -> 速 must be rejected by policy")
+        require(!AutoLearnLocalReviewPolicy.accepts(source: "早い", destination: "速い"),
+                "single-kanji + okurigana homophone 早い -> 速い must be rejected by policy")
+        require(!AutoLearnLocalReviewPolicy.accepts(source: "早く", destination: "速く"),
+                "single-kanji + okurigana homophone 早く -> 速く must be rejected by policy")
+        require(!AutoLearnLocalReviewPolicy.accepts(source: "木", destination: "気"),
+                "context-dependent single-kanji homophone 木 -> 気 must be rejected by policy")
         print("PASS Layer 1-2 length collapse and single ASCII letter guards")
 
         // Plan B: contextual reading similarity gate in AutoLearnLocalReviewer.
@@ -210,17 +216,14 @@ struct AutoLearnCorrectionDiffTests {
         ])
         require(realExample2Decisions.isEmpty, "real-world example 2 (修正 -> 提案) must be rejected by reading gate")
 
-        let hayasugiruID = UUID()
-        let hayakuID = UUID()
-        let standaloneHayaID = UUID()
         let hayaDecisions = try await reviewer.review([
-            .init(candidateID: hayasugiruID, originalText: "処理が早すぎる", correctedText: "処理が速すぎる"),
-            .init(candidateID: hayakuID, originalText: "早く対応して", correctedText: "速く対応して"),
-            .init(candidateID: standaloneHayaID, originalText: "早", correctedText: "速"),
+            .init(candidateID: UUID(), originalText: "処理が早すぎる", correctedText: "処理が速すぎる"),
+            .init(candidateID: UUID(), originalText: "早く対応して", correctedText: "速く対応して"),
+            .init(candidateID: UUID(), originalText: "早", correctedText: "速"),
+            .init(candidateID: UUID(), originalText: "早い", correctedText: "速い"),
+            .init(candidateID: UUID(), originalText: "木", correctedText: "気"),
         ])
-        require(hayaDecisions.count == 3, "legitimate 早 -> 速 cases (contextual and standalone) must all pass reading gate")
-        require(hayaDecisions.allSatisfy { $0.incorrectTextToReplace == "早" && $0.correctedVocabularyTerm == "速" },
-                "早 -> 速 decisions must extract exact replacement pair")
+        require(hayaDecisions.isEmpty, "context-dependent single-kanji homophones must be rejected by reviewer")
 
         let translitDecisions = try await reviewer.review([
             .init(candidateID: UUID(), originalText: "ワーカーは", correctedText: "workerは"),
@@ -258,6 +261,10 @@ struct AutoLearnCorrectionDiffTests {
             ("下さい", "ください"),
             ("き", "木"),
             ("ン", "ソ"),
+            ("早", "速"),
+            ("早い", "速い"),
+            ("早く", "速く"),
+            ("木", "気"),
         ]
         for (src, dst) in disallowedJapanesePairs {
             require(!AutoLearnLocalReviewPolicy.accepts(source: src, destination: dst),
@@ -279,14 +286,21 @@ struct AutoLearnCorrectionDiffTests {
                 "AutoLearnLocalReviewer must reject Japanese kana/colloquial fluctuations")
 
         let allowedJapanesePairs: [(String, String)] = [
-            ("ワーカー", "worker"),
-            ("ギットハブ", "GitHub"),
+            ("オートコエ", "Autokoe"),
+            ("オート声", "Autokoe"),
+            ("ボイスインク", "VoiceInk"),
             ("クロード", "Claude"),
+            ("カタカナ", "katakana"),
+            ("ひらがな", "平仮名"),
+            ("カーソル", "Cursor"),
+            ("コード", "Code"),
+            ("ギットハブ", "GitHub"),
+            ("ワーカー", "worker"),
+            ("ディープシーク", "deepseek"),
+            ("ソル", "sol"),
             ("かんじ", "漢字"),
             ("いこう", "移行"),
             ("はやい", "速い"),
-            ("早", "速"),
-            ("早い", "速い"),
             ("以降", "移行"),
             ("サーバ", "サーバー"),
             ("クロード", "クラウド"),
@@ -296,14 +310,43 @@ struct AutoLearnCorrectionDiffTests {
                     "Legitimate Japanese pair \(src) -> \(dst) must remain accepted")
         }
 
-        let allowedJapaneseReview = try await reviewer.review([
-            .init(candidateID: UUID(), originalText: "かんじを変換する", correctedText: "漢字を変換する"),
-            .init(candidateID: UUID(), originalText: "いこう作業を進める", correctedText: "移行作業を進める"),
-            .init(candidateID: UUID(), originalText: "クロードに聞く", correctedText: "Claudeに聞く"),
-            .init(candidateID: UUID(), originalText: "サーバを再起動する", correctedText: "サーバーを再起動する"),
+        let allowedJapaneseReviewInputs: [(String, String)] = [
+            ("オートコエを起動する", "Autokoeを起動する"),
+            ("オート声を使う", "Autokoeを使う"),
+            ("ボイスインクから移行", "VoiceInkから移行"),
+            ("クロードに聞く", "Claudeに聞く"),
+            ("カタカナを入力", "katakanaを入力"),
+            ("ひらがなで書く", "平仮名で書く"),
+            ("カーソルを開く", "Cursorを開く"),
+            ("コードを書く", "Codeを書く"),
+            ("ギットハブに上げる", "GitHubに上げる"),
+            ("ワーカーが動く", "workerが動く"),
+            ("ディープシークで試す", "deepseekで試す"),
+            ("ソルを使う", "solを使う"),
+            ("かんじを変換する", "漢字を変換する"),
+            ("いこう作業を進める", "移行作業を進める"),
+            ("サーバを再起動する", "サーバーを再起動する"),
+        ]
+        let allowedJapaneseReview = try await reviewer.review(
+            allowedJapaneseReviewInputs.map {
+                .init(candidateID: UUID(), originalText: $0.0, correctedText: $0.1)
+            }
+        )
+        require(allowedJapaneseReview.count == allowedJapaneseReviewInputs.count,
+                "Legitimate Japanese proper-noun/transliteration/kanji decisions must all pass reviewer (got \(allowedJapaneseReview.count)/\(allowedJapaneseReviewInputs.count))")
+
+        let bracketedCandidates = CorrectionDiffEngine.candidates(
+            from: .init(original: "「クロード」に聞く", corrected: "「Claude」に聞く")
+        )
+        require(bracketedCandidates.count == 1,
+                "Japanese bracketed edit must extract 1 candidate (got \(bracketedCandidates.count))")
+        require(bracketedCandidates[0].originalText == "クロード" && bracketedCandidates[0].correctedText == "Claude",
+                "Japanese bracketed edit must strip 「」 wrappers (got \(bracketedCandidates[0].originalText) -> \(bracketedCandidates[0].correctedText))")
+        let bracketedDecisions = try await reviewer.review([
+            .init(candidateID: UUID(), originalText: "「クロード」に聞く", correctedText: "「Claude」に聞く"),
         ])
-        require(allowedJapaneseReview.count == 4,
-                "Legitimate Japanese kanji/transliteration/katakana decisions must all pass reviewer (got \(allowedJapaneseReview.count))")
+        require(bracketedDecisions.count == 1 && bracketedDecisions[0].incorrectTextToReplace == "クロード" && bracketedDecisions[0].correctedVocabularyTerm == "Claude",
+                "Japanese bracketed edit must review as クロード -> Claude")
         print("PASS Japanese kana/colloquial filter guards")
     }
 }
