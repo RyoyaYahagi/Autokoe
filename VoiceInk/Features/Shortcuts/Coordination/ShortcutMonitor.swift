@@ -613,7 +613,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
                     || (state.shortcut.keyCode == UInt16.max
                         && Shortcut.modifierKeyIsDown(inputCode, flags: state.modifierFlagsAtPress, requiringDeviceBit: true))),
                 matchesShortcut(state.shortcut, action: action, kind: kind, inputCode: inputCode, modifierFlags: modifierFlags),
-                Shortcut.modifierKeyIsDown(inputCode, flags: modifierFlags, requiringDeviceBit: true)
+                Shortcut.modifierKeyIsDown(inputCode, flags: modifierFlags, requiringDeviceBit: false)
             {
                 // Recover only keys held in the original chord; adding the opposite-side
                 // modifier must not turn an interrupted chord into a fresh shortcut.
@@ -1038,6 +1038,9 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
                 }
                 guard allowsDispatch() else {
                     ShortcutDiagnostics.notice("dispatch owner=\(owner) action=\(action.storageName) transition=\(transition) result=dropped reason=live-session-input-policy")
+                    if transition == "up" {
+                        onMissedRelease?(action)
+                    }
                     return
                 }
                 let delay = ProcessInfo.processInfo.systemUptime - queuedAt

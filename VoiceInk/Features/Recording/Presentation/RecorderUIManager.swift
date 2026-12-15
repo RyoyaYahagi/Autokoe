@@ -127,6 +127,9 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting {
             logger.notice("Showed recorder panel style=\(self.recorderPanelStyle.rawValue, privacy: .public)")
         } else {
             logger.error("Recorder panel could not be shown style=\(self.recorderPanelStyle.rawValue, privacy: .public) screens=\(NSScreen.screens.count, privacy: .public)")
+            if isRecorderPanelVisible {
+                isRecorderPanelVisible = false
+            }
         }
     }
 

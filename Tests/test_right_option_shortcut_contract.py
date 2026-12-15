@@ -8,6 +8,8 @@ MIGRATION_FILE = REPO_ROOT / "VoiceInk/Features/Shortcuts/State/ShortcutMigratio
 MANAGER_FILE = REPO_ROOT / "VoiceInk/Features/Shortcuts/Coordination/RecordingShortcutManager.swift"
 MONITOR_FILE = REPO_ROOT / "VoiceInk/Features/Shortcuts/Coordination/ShortcutMonitor.swift"
 APP_FILE = REPO_ROOT / "VoiceInk/App/VoiceInk.swift"
+ENGINE_FILE = REPO_ROOT / "VoiceInk/Features/Recording/Workflows/VoiceInkEngine.swift"
+UI_MANAGER_FILE = REPO_ROOT / "VoiceInk/Features/Recording/Presentation/RecorderUIManager.swift"
 
 
 class RightOptionShortcutContractTests(unittest.TestCase):
@@ -75,6 +77,57 @@ class RightOptionShortcutContractTests(unittest.TestCase):
             "MenuBarExtra must inject recordingShortcutManager via environmentObject",
         )
 
+
+    def test_handle_shortcut_up_always_clears_pressed_state(self) -> None:
+        source = MANAGER_FILE.read_text(encoding="utf-8")
+        self.assertNotIn(
+            "guard let pressedAt = shortcutPressStartTime, eventTime >= pressedAt else { return }",
+            source,
+            "handleShortcutUp must not early-return before clearing isShortcutPressed",
+        )
+        self.assertIn(
+            "let pressDuration = shortcutPressStartTime.map { max(0, eventTime - $0) } ?? 0",
+            source,
+        )
+
+    def test_shortcut_monitor_clears_pressed_state_on_dropped_up_and_recovers_modifier(self) -> None:
+        source = MONITOR_FILE.read_text(encoding="utf-8")
+        self.assertRegex(
+            source,
+            r'guard allowsDispatch\(\) else \{[\s\S]*?if transition == "up" \{\s*onMissedRelease\?\(action\)\s*\}',
+            "Dropped up transition must still invoke onMissedRelease to clear isShortcutPressed",
+        )
+        self.assertIn(
+            "Shortcut.modifierKeyIsDown(inputCode, flags: modifierFlags, requiringDeviceBit: false)",
+            source,
+            "Modifier recovery must not require device bit after matchesShortcut succeeded",
+        )
+
+    def test_voiceink_engine_recovers_starting_aborts_and_clears_pipeline_id_on_cancel(self) -> None:
+        source = ENGINE_FILE.read_text(encoding="utf-8")
+        self.assertRegex(
+            source,
+            r"case \.transcribing, \.enhancing:[\s\S]*?activePipelineTranscriptionID = nil",
+            "cancelRecording must clear activePipelineTranscriptionID so late pipeline callbacks cannot overwrite .idle",
+        )
+        self.assertRegex(
+            source,
+            r"private func finishActiveRecorderCancellation\(\) async \{[\s\S]*?shouldCancelRecording = false[\s\S]*?recordingState = \.idle[\s\S]*?dismissRecorderPanel\(\)",
+            "finishActiveRecorderCancellation must reset shouldCancelRecording and dismiss recorder panel",
+        )
+        self.assertRegex(
+            source,
+            r"if self\.activeRecordingStartID == startID \|\| self\.activeRecordingStartID == nil \{[\s\S]*?await self\.recorder\.stopRecording\(\)",
+            "Aborted startRecording must stop hardware recorder even if activeRecordingStartID was cleared during await",
+        )
+
+    def test_recorder_ui_manager_resets_visibility_when_show_fails(self) -> None:
+        source = UI_MANAGER_FILE.read_text(encoding="utf-8")
+        self.assertRegex(
+            source,
+            r"if shown \{[\s\S]*?\} else \{[\s\S]*?if isRecorderPanelVisible \{\s*isRecorderPanelVisible = false\s*\}",
+            "showRecorderPanel failure must reset isRecorderPanelVisible to false",
+        )
 
 if __name__ == "__main__":
     unittest.main()
