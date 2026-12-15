@@ -109,7 +109,8 @@ OFFLINE_SWIFT_TESTS := \
 	Tests/run-local-haas-runtime-tests.sh \
 	Tests/run-output-filter-tests.sh \
 	Tests/run-recording-speech-gate-tests.sh \
-	Tests/run-reliability-tests.sh
+	Tests/run-reliability-tests.sh \
+	Tests/run-screen-context-tests.sh
 
 test-python:
 	python3 -m unittest discover -s Tests -p 'test_*.py' -v
