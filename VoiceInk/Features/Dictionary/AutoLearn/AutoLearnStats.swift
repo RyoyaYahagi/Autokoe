@@ -20,7 +20,7 @@ struct AutoLearnAppIdentity: Sendable, Equatable {
 /// Per-app, per-month counts of Auto Learn paste observation attempts.
 /// Text is never stored; only counters and failure reason keys.
 struct AutoLearnCaptureStatEntry: Codable, Identifiable {
-    var id: String { month + appID }
+    var id: String { "\(month)|\(appID)" }
     let month: String
     let appID: String
     var appName = ""
@@ -148,7 +148,7 @@ final class AutoLearnStatsStore: ObservableObject {
             captureEntries.append(AutoLearnCaptureStatEntry(month: month, appID: app.appID))
             index = captureEntries.count - 1
         }
-        if captureEntries[index].appName.isEmpty {
+        if !app.appName.isEmpty {
             captureEntries[index].appName = app.appName
         }
         mutate(&captureEntries[index])
@@ -213,7 +213,7 @@ struct AutoLearnCaptureStatsView: View {
     }
 
     private func hasActivity(_ entry: AutoLearnCaptureStatEntry) -> Bool {
-        entry.observationsArmed > 0 || entry.captureFailures > 0 || !entry.fieldReadFailures.isEmpty
+        entry.observationsArmed > 0 || entry.captureFailures > 0 || !entry.fieldReadFailures.isEmpty || entry.candidatesQueued > 0
     }
 
     private func displayName(for entry: AutoLearnCaptureStatEntry) -> String {

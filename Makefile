@@ -20,6 +20,7 @@ check:
 	@command -v git >/dev/null 2>&1 || { echo "git is not installed"; exit 1; }
 	@command -v xcodebuild >/dev/null 2>&1 || { echo "xcodebuild is not installed (need Xcode)"; exit 1; }
 	@command -v swift >/dev/null 2>&1 || { echo "swift is not installed"; exit 1; }
+	@command -v python3 >/dev/null 2>&1 || { echo "python3 is not installed"; exit 1; }
 	@echo "Prerequisites OK"
 
 healthcheck: check
@@ -101,6 +102,7 @@ run:
 OFFLINE_SWIFT_TESTS := \
 	Tests/run-auto-learn-app-health-tests.sh \
 	Tests/run-auto-learn-correction-diff-tests.sh \
+	Tests/run-auto-learn-paste-optimization-tests.sh \
 	Tests/run-auto-learn-storage-tests.sh \
 	Tests/run-auto-learn-web-focus-tests.sh \
 	Tests/run-local-haas-defaults-tests.sh \

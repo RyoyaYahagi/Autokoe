@@ -64,6 +64,7 @@ hdiutil create -quiet -volname "Autokoe" -srcfolder "$STAGE" -ov -format UDZO "$
 DMG_SIGN_IDENTITY="${AUTOKOE_DMG_SIGN_IDENTITY:-${VOICEINK_DMG_SIGN_IDENTITY:-}}"
 if [[ -n "$DMG_SIGN_IDENTITY" ]]; then
     codesign --force --timestamp --sign "$DMG_SIGN_IDENTITY" "$VERSIONED" >/dev/null
+    codesign --verify --verbose=2 "$VERSIONED"
 fi
 
 # Stable filename for sharing the latest locally packaged build.

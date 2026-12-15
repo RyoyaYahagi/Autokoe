@@ -48,6 +48,8 @@ To package an already-built `Autokoe.app` (after running `scripts/prepare-distri
 make package-dmg
 ```
 
+For full signing, notarization, Gatekeeper verification, GPLv3 Corresponding Source checks, and GitHub Releases instructions, see [docs/DMG_RELEASE_RUNBOOK.md](docs/DMG_RELEASE_RUNBOOK.md).
+
 ## Other Commands
 
 - `make check` — verify required tools
