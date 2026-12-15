@@ -1,7 +1,9 @@
 import Foundation
 import SwiftData
+import os
 
 class LastTranscriptionService: ObservableObject {
+    private static let pasteInFlight = OSAllocatedUnfairLock(initialState: false)
 
     static func getLastTranscription(from modelContext: ModelContext) -> Transcription? {
         var descriptor = FetchDescriptor<Transcription>(
@@ -50,7 +52,18 @@ class LastTranscriptionService: ObservableObject {
     }
 
     static func pasteLastTranscription(from modelContext: ModelContext) {
+        let acquired = pasteInFlight.withLock { inFlight -> Bool in
+            guard !inFlight else { return false }
+            inFlight = true
+            return true
+        }
+        guard acquired else {
+            ShortcutDiagnostics.notice("utility action=pasteLastTranscription result=ignored reason=in-flight")
+            return
+        }
+
         guard let lastTranscription = getLastTranscription(from: modelContext) else {
+            pasteInFlight.withLock { $0 = false }
             ShortcutDiagnostics.notice("utility action=pasteLastTranscription result=ignored reason=no-history")
             Task { @MainActor in
                 NotificationManager.shared.showNotification(
@@ -63,8 +76,11 @@ class LastTranscriptionService: ObservableObject {
 
         let textToPaste = lastTranscription.preferredHistoryText
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            CursorPaster.pasteAtCursor(textToPaste)
+        Task { @MainActor in
+            defer { pasteInFlight.withLock { $0 = false } }
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            let pasteTask = CursorPaster.startPasteAtCursor(textToPaste)
+            _ = await pasteTask.value
         }
     }
 

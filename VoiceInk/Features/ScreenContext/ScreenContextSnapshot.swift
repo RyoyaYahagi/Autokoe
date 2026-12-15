@@ -1,4 +1,40 @@
 import Foundation
+import os
+
+enum ScreenContextAsyncTimeout {
+    /// Returns nil immediately when `nanoseconds` elapses without waiting for `operation` to finish.
+    static func run<T: Sendable>(
+        nanoseconds: UInt64,
+        onTimeout: (@Sendable () -> Void)? = nil,
+        operation: @escaping @Sendable () async -> T?
+    ) async -> T? {
+        await withCheckedContinuation { continuation in
+            let resumed = OSAllocatedUnfairLock(initialState: false)
+            let resumeOnce: @Sendable (T?) -> Void = { value in
+                let shouldResume = resumed.withLock { state -> Bool in
+                    guard !state else { return false }
+                    state = true
+                    return true
+                }
+                if shouldResume {
+                    continuation.resume(returning: value)
+                }
+            }
+
+            let workTask = Task {
+                let result = await operation()
+                resumeOnce(result)
+            }
+
+            Task {
+                try? await Task.sleep(nanoseconds: nanoseconds)
+                onTimeout?()
+                workTask.cancel()
+                resumeOnce(nil)
+            }
+        }
+    }
+}
 
 enum ScreenContextSource: String, Sendable, Equatable {
     case accessibility

@@ -26,6 +26,10 @@ class CursorPaster {
     private static let prePasteDelay: TimeInterval = 0.20
     private static let pasteShortcutEventDelay: TimeInterval = 0.01
     private static let minimumClipboardRestoreDelay: TimeInterval = 0.25
+    private static let cgEventPasteQueue = DispatchQueue(
+        label: "com.autokoe.paste.cgevent",
+        qos: .userInteractive
+    )
 
     @MainActor
     private static var pasteQueueTask: Task<Void, Never>?
@@ -142,7 +146,7 @@ class CursorPaster {
                 return PasteOutcome(result: .commandNotPosted, autoLearnGeneration: nil)
             }
 
-            if !smartPunctuation { await wait(prePasteDelay) }
+            await wait(smartPunctuation ? 0.05 : prePasteDelay)
         } else {
             savedContents = []
             if method == .remoteTyping && !smartPunctuation { await wait(prePasteDelay) }
@@ -376,15 +380,19 @@ class CursorPaster {
         vUp.flags = .maskCommand
         cmdUp.flags = []
 
-        cmdDown.post(tap: .cghidEventTap)
-        await wait(pasteShortcutEventDelay)
-        vDown.post(tap: .cghidEventTap)
-        await wait(pasteShortcutEventDelay)
-        vUp.post(tap: .cghidEventTap)
-        await wait(pasteShortcutEventDelay)
-        cmdUp.post(tap: .cghidEventTap)
-
-        return .commandPosted
+        let eventDelay = pasteShortcutEventDelay
+        return await withCheckedContinuation { continuation in
+            cgEventPasteQueue.async {
+                cmdDown.post(tap: .cghidEventTap)
+                Thread.sleep(forTimeInterval: eventDelay)
+                vDown.post(tap: .cghidEventTap)
+                Thread.sleep(forTimeInterval: eventDelay)
+                vUp.post(tap: .cghidEventTap)
+                Thread.sleep(forTimeInterval: eventDelay)
+                cmdUp.post(tap: .cghidEventTap)
+                continuation.resume(returning: .commandPosted)
+            }
+        }
     }
 
     private static func elapsedMilliseconds(since start: TimeInterval) -> Int {

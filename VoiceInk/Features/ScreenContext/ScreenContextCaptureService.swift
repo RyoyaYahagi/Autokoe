@@ -16,6 +16,7 @@ final class ScreenContextCaptureService: @unchecked Sendable {
     private init() {}
 
     func captureCurrentContext(allowOCRFallback: Bool) async -> ScreenContextSnapshot? {
+        guard !Task.isCancelled else { return nil }
         if IsSecureEventInputEnabled() {
             logger.debug("Screen context skipped: secure event input is enabled")
             return nil
@@ -40,6 +41,7 @@ final class ScreenContextCaptureService: @unchecked Sendable {
             return nil
         }
 
+        guard !Task.isCancelled else { return nil }
         let axResult = readAccessibilityContext(pid: frontmost.pid)
         if axResult.isSecureField {
             logger.debug("Screen context skipped: focused AX secure text field")
@@ -57,7 +59,7 @@ final class ScreenContextCaptureService: @unchecked Sendable {
 
         var ocrText: String?
         let axTextLength = (axResult.focusedText?.count ?? 0) + (axResult.windowTitle?.count ?? 0)
-        if allowOCRFallback, axTextLength < 24, CGPreflightScreenCaptureAccess() {
+        if allowOCRFallback, axTextLength < 24, !Task.isCancelled, CGPreflightScreenCaptureAccess() {
             ocrText = await captureAndRecognizeFrontWindow(pid: frontmost.pid)
         }
 
@@ -143,23 +145,16 @@ final class ScreenContextCaptureService: @unchecked Sendable {
     }
 
     private func captureAndRecognizeFrontWindow(pid: pid_t) async -> String? {
-        await withTaskGroup(of: String?.self) { group in
-            group.addTask {
-                await self.performWindowOCR(pid: pid)
-            }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: self.ocrTimeoutNanoseconds)
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+        await ScreenContextAsyncTimeout.run(nanoseconds: ocrTimeoutNanoseconds) {
+            await self.performWindowOCR(pid: pid)
         }
     }
 
     private func performWindowOCR(pid: pid_t) async -> String? {
+        guard !Task.isCancelled else { return nil }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+            guard !Task.isCancelled else { return nil }
             guard let window = content.windows.first(where: {
                 $0.owningApplication?.processID == pid && $0.isOnScreen && $0.frame.width >= 100 && $0.frame.height >= 80
             }) else {
@@ -172,27 +167,32 @@ final class ScreenContextCaptureService: @unchecked Sendable {
             config.showsCursor = false
 
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-            return recognizeText(in: image)
+            guard !Task.isCancelled else { return nil }
+            return await recognizeText(in: image)
         } catch {
             logger.debug("Screen context OCR fallback skipped: \(error.localizedDescription, privacy: .public)")
             return nil
         }
     }
 
-    private func recognizeText(in image: CGImage) -> String? {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLanguages = ["ja-JP", "en-US"]
-        request.recognitionLevel = .fast
-        request.usesLanguageCorrection = false
+    private func recognizeText(in image: CGImage) async -> String? {
+        guard !Task.isCancelled else { return nil }
+        return await Task.detached(priority: .utility) {
+            guard !Task.isCancelled else { return nil }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLanguages = ["ja-JP", "en-US"]
+            request.recognitionLevel = .fast
+            request.usesLanguageCorrection = false
 
-        let handler = VNImageRequestHandler(cgImage: image, options: [:])
-        do {
-            try handler.perform([request])
-        } catch {
-            return nil
-        }
-        let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-        guard !lines.isEmpty else { return nil }
-        return String(lines.joined(separator: "\n").prefix(800))
+            let handler = VNImageRequestHandler(cgImage: image, options: [:])
+            do {
+                try handler.perform([request])
+            } catch {
+                return nil
+            }
+            let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            guard !lines.isEmpty else { return nil }
+            return String(lines.joined(separator: "\n").prefix(800))
+        }.value
     }
 }

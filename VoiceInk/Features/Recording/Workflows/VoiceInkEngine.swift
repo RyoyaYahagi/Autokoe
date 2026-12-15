@@ -128,6 +128,16 @@ class VoiceInkEngine: NSObject, ObservableObject {
                     NotificationCenter.default.post(name: .transcriptionCreated, object: transcription)
 
                     let screenContext = await resolveScreenContextSnapshot(timeoutNanoseconds: 200_000_000)
+                    guard recordedFile == audioURL, !shouldCancelRecording else {
+                        session?.cancel()
+                        if shouldCancelRecording {
+                            await finishActiveRecorderCancellation()
+                        } else {
+                            await saveCanceledRecording(transcription)
+                            await resetStaleTranscribingStateIfNeeded()
+                        }
+                        return
+                    }
                     await runPipeline(
                         on: transcription,
                         audioURL: audioURL,
@@ -148,6 +158,10 @@ class VoiceInkEngine: NSObject, ObservableObject {
                 await resetStaleTranscribingStateIfNeeded()
             }
         } else {
+            guard recordingState == .idle else {
+                logger.notice("toggleRecord ignored: recordingState=\(String(describing: self.recordingState), privacy: .public)")
+                return
+            }
             activePipelineTranscriptionID = nil
             shouldCancelRecording = false
             partialTranscript = ""
@@ -328,16 +342,11 @@ class VoiceInkEngine: NSObject, ObservableObject {
     private func resolveScreenContextSnapshot(timeoutNanoseconds: UInt64) async -> ScreenContextSnapshot? {
         guard let task = screenContextCaptureTask else { return nil }
         screenContextCaptureTask = nil
-        return await withTaskGroup(of: ScreenContextSnapshot?.self) { group in
-            group.addTask { await task.value }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: timeoutNanoseconds)
-                return nil
-            }
-            let result = await group.next() ?? nil
-            group.cancelAll()
-            task.cancel()
-            return result
+        return await ScreenContextAsyncTimeout.run(
+            nanoseconds: timeoutNanoseconds,
+            onTimeout: { task.cancel() }
+        ) {
+            await task.value
         }
     }
 

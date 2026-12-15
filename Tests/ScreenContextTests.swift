@@ -16,7 +16,7 @@ private struct MockReranker: ScreenContextReranker {
 
 @main
 struct ScreenContextTestsMain {
-    static func main() {
+    static func main() async {
         // 1. Privacy Guard
         require(
             ScreenContextPrivacyGuard.shouldBlock(bundleIdentifier: "com.apple.Notes", windowTitle: "Memo", isSecureInput: true),
@@ -145,5 +145,22 @@ struct ScreenContextTestsMain {
             "privacy-blocked snapshot must never modify text"
         )
         print("PASS ScreenContextCorrector guards and reranker hook")
+
+        // 6. Non-blocking timeout returns nil promptly even if underlying task hangs
+        let timeoutStart = ProcessInfo.processInfo.systemUptime
+        let timedOutResult: String? = await ScreenContextAsyncTimeout.run(nanoseconds: 100_000_000) {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            return "late"
+        }
+        let timeoutElapsed = ProcessInfo.processInfo.systemUptime - timeoutStart
+        require(timedOutResult == nil, "hanging operation must time out with nil")
+        require(timeoutElapsed < 0.5, "non-blocking timeout must return in <0.5s, took \(timeoutElapsed)s")
+
+        let completedResult: String? = await ScreenContextAsyncTimeout.run(nanoseconds: 500_000_000) {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+            return "ok"
+        }
+        require(completedResult == "ok", "fast operation must return its value before timeout")
+        print("PASS ScreenContextAsyncTimeout non-blocking return (<0.5s on 2s hang)")
     }
 }

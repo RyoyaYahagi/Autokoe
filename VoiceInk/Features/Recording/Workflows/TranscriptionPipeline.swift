@@ -90,7 +90,14 @@ class TranscriptionPipeline {
             }
 
             if ScreenContextSettings.isEnabled(), let screenContext {
-                text = ScreenContextCorrector().correct(text, using: screenContext)
+                let sourceText = text
+                text = await Task.detached(priority: .userInitiated) {
+                    ScreenContextCorrector().correct(sourceText, using: screenContext)
+                }.value
+                if shouldCancel() {
+                    await finishCanceledTranscription()
+                    return
+                }
             }
 
             if UserDefaults.standard.bool(forKey: "IsTextFormattingEnabled") {

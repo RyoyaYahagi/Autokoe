@@ -1,0 +1,61 @@
+import pathlib
+import re
+import unittest
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+ENGINE_FILE = REPO_ROOT / "VoiceInk/Features/Recording/Workflows/VoiceInkEngine.swift"
+CAPTURE_FILE = REPO_ROOT / "VoiceInk/Features/ScreenContext/ScreenContextCaptureService.swift"
+PIPELINE_FILE = REPO_ROOT / "VoiceInk/Features/Recording/Workflows/TranscriptionPipeline.swift"
+PASTER_FILE = REPO_ROOT / "VoiceInk/Infrastructure/SystemIntegration/Paste/CursorPaster.swift"
+QUICK_HISTORY_FILE = REPO_ROOT / "VoiceInk/Features/History/Presentation/QuickHistoryController.swift"
+LAST_TRANSCRIPTION_FILE = REPO_ROOT / "VoiceInk/Features/History/Workflows/LastTranscriptionService.swift"
+
+
+class ScreenContextLatencyAndDoublePasteContractTests(unittest.TestCase):
+    def test_engine_revalidates_after_screen_context_and_guards_idle_before_start(self) -> None:
+        source = ENGINE_FILE.read_text(encoding="utf-8")
+        self.assertRegex(
+            source,
+            r"resolveScreenContextSnapshot\(timeoutNanoseconds:\s*200_000_000\)\s*"
+            r"guard\s+recordedFile\s*==\s*audioURL,\s*!shouldCancelRecording\s+else",
+        )
+        self.assertRegex(
+            source,
+            r"\}\s*else\s*\{\s*guard\s+recordingState\s*==\s*\.idle\s+else",
+        )
+        self.assertNotIn("withTaskGroup", source)
+
+    def test_capture_service_uses_non_blocking_timeout_without_task_group(self) -> None:
+        source = CAPTURE_FILE.read_text(encoding="utf-8")
+        self.assertNotIn("withTaskGroup", source)
+        self.assertIn("ScreenContextAsyncTimeout.run", source)
+        self.assertIn("Task.detached(priority: .utility)", source)
+        self.assertIn("guard !Task.isCancelled else { return nil }", source)
+
+    def test_pipeline_runs_screen_context_corrector_off_main_actor(self) -> None:
+        source = PIPELINE_FILE.read_text(encoding="utf-8")
+        self.assertRegex(
+            source,
+            r"Task\.detached\(priority:\s*\.userInitiated\)\s*\{\s*"
+            r"ScreenContextCorrector\(\)\.correct\(",
+        )
+
+    def test_cursor_paster_posts_cgevent_on_serial_background_queue(self) -> None:
+        source = PASTER_FILE.read_text(encoding="utf-8")
+        self.assertIn('DispatchQueue(\n        label: "com.autokoe.paste.cgevent"', source)
+        self.assertRegex(
+            source,
+            r"cgEventPasteQueue\.async\s*\{[\s\S]*?vDown\.post\(tap:\s*\.cghidEventTap\)[\s\S]*?"
+            r"Thread\.sleep\(forTimeInterval:\s*eventDelay\)[\s\S]*?vUp\.post\(tap:\s*\.cghidEventTap\)",
+        )
+        self.assertIn("await wait(smartPunctuation ? 0.05 : prePasteDelay)", source)
+
+    def test_quick_history_and_last_transcription_guard_inflight_paste(self) -> None:
+        qh = QUICK_HISTORY_FILE.read_text(encoding="utf-8")
+        self.assertRegex(qh, r"private func performPaste\([^)]*\)\s*\{\s*guard !isPasting else \{ return \}")
+        lt = LAST_TRANSCRIPTION_FILE.read_text(encoding="utf-8")
+        self.assertIn("pasteInFlight.withLock", lt)
+
+
+if __name__ == "__main__":
+    unittest.main()
