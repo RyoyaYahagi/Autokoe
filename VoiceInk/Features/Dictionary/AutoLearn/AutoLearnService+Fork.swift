@@ -97,16 +97,33 @@ extension AutoLearnService {
         generation: UInt64
     ) async -> AutoLearnCaptureOutcome? {
         let retryableReasons: Set<String> = ["pasted-range-invalid", "focused-text-reading-unavailable"]
-        var outcome = await accessibilityRuntime.capturePastedText(text: text, processID: processID)
+        await accessibilityRuntime.beginWebAccessibilityHold(processID: processID)
+        var outcome = await accessibilityRuntime.capturePastedText(
+            text: text,
+            processID: processID,
+            keepWebAccessibilityOnFailure: true
+        )
         for delay in AutoLearnLimits.captureRetryDelaysNanoseconds {
             guard case .rejected(let reason) = outcome, retryableReasons.contains(reason) else { break }
             guard await sleep(nanoseconds: delay),
                 !Task.isCancelled,
                 lifecycleGeneration == generation,
                 AutoLearnSettings.isEnabled
-            else { return nil }
+            else {
+                await accessibilityRuntime.endWebAccessibilityHold(processID: processID)
+                return nil
+            }
             logger.notice("Auto Learn capture retry after reason=\(reason, privacy: .public)")
-            outcome = await accessibilityRuntime.capturePastedText(text: text, processID: processID)
+            outcome = await accessibilityRuntime.capturePastedText(
+                text: text,
+                processID: processID,
+                keepWebAccessibilityOnFailure: true
+            )
+        }
+        if case .armed = outcome {
+            // Armed session owns the hold and releases it in finishSnapshot / discard.
+        } else {
+            await accessibilityRuntime.endWebAccessibilityHold(processID: processID)
         }
         return outcome
     }

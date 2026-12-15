@@ -13,12 +13,13 @@ class FillerWordManager: ObservableObject {
         "うーん", "んー", "んっと",
         "そのー", "その",
         "えー", "あー",
-        "まあ", "まー",
+        "まあ", "まぁ", "まー", "ま",
         "なんか", "なんというか", "なんていうか",
         "っていうか", "ていうか",
     ]
 
     private let fillerWordsKey = "FillerWords"
+    private let maFillerMigrationKey = "FillerWordsMigratedMaV1"
 
     @Published var fillerWords: [String] {
         didSet {
@@ -27,10 +28,18 @@ class FillerWordManager: ObservableObject {
     }
 
     private init() {
-        if let saved = UserDefaults.standard.stringArray(forKey: fillerWordsKey) {
+        if var saved = UserDefaults.standard.stringArray(forKey: fillerWordsKey) {
+            if !UserDefaults.standard.bool(forKey: maFillerMigrationKey) {
+                for word in ["まぁ", "ま"] where !saved.contains(where: { $0.lowercased() == word }) {
+                    saved.append(word)
+                }
+                UserDefaults.standard.set(saved, forKey: fillerWordsKey)
+                UserDefaults.standard.set(true, forKey: maFillerMigrationKey)
+            }
             self.fillerWords = saved
         } else {
             self.fillerWords = Self.defaultFillerWords
+            UserDefaults.standard.set(true, forKey: maFillerMigrationKey)
         }
     }
 

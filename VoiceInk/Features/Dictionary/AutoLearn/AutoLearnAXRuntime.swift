@@ -82,7 +82,30 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
     private let textReader = AccessibilityTextReader(messagingTimeout: AutoLearnLimits.captureAccessibilityTimeoutSeconds)
     private var session: Session?
 
-    func capturePastedText(text: String, processID: pid_t) async -> AutoLearnCaptureOutcome {
+    func beginWebAccessibilityHold(processID: pid_t) async {
+        await perform { [self] in
+            guard AXIsProcessTrusted(), processID != ProcessInfo.processInfo.processIdentifier else { return }
+            textReader.acquireWebAccessibility(
+                processID: processID,
+                appElement: AXUIElementCreateApplication(processID)
+            )
+        }
+    }
+
+    func endWebAccessibilityHold(processID: pid_t) async {
+        await perform { [self] in
+            textReader.restoreWebAccessibility(
+                processID: processID,
+                appElement: AXUIElementCreateApplication(processID)
+            )
+        }
+    }
+
+    func capturePastedText(
+        text: String,
+        processID: pid_t,
+        keepWebAccessibilityOnFailure: Bool = false
+    ) async -> AutoLearnCaptureOutcome {
         await perform { [self] in
             session = nil
             logger.notice(
@@ -105,7 +128,7 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
             let readings = textReader.focusedReadings(processID: processID)
             for reading in readings {
                 lastReading = reading
-                if let resolvedRange = resolvedPastedRange(
+                if let resolvedRange = Self.resolvedPastedRange(
                     for: text,
                     selectionAfterPaste: reading.selection,
                     fieldText: reading.fieldText
@@ -119,7 +142,7 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
                     let markerReading = textReader.markerReading(for: reading)
                 {
                     lastReading = markerReading
-                    if let resolvedRange = resolvedPastedRange(
+                    if let resolvedRange = Self.resolvedPastedRange(
                         for: text,
                         selectionAfterPaste: markerReading.selection,
                         fieldText: markerReading.fieldText
@@ -132,7 +155,9 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
             }
 
             guard let reading = matchedReading, let pastedRange else {
-                textReader.restoreWebAccessibility(processID: processID, appElement: AXUIElementCreateApplication(processID))
+                if !keepWebAccessibilityOnFailure {
+                    textReader.restoreWebAccessibility(processID: processID, appElement: AXUIElementCreateApplication(processID))
+                }
                 return rejectCapture(
                     lastReading == nil ? "focused-text-reading-unavailable" : "pasted-range-invalid"
                 )
@@ -218,7 +243,7 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
                 logger.notice("Auto Learn snapshot skipped: field too large")
                 return .skipped("field-too-large")
             }
-            guard !textIsExactlyEqual(finalFieldText, active.baselineFieldText) else {
+            guard !Self.textIsExactlyEqual(finalFieldText, active.baselineFieldText) else {
                 logger.notice("Auto Learn snapshot skipped: field text unchanged")
                 return .skipped("field-text-unchanged")
             }
@@ -260,7 +285,7 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
         return pid
     }
 
-    private func textIsExactlyEqual(_ lhs: String, _ rhs: String) -> Bool {
+    private static func textIsExactlyEqual(_ lhs: String, _ rhs: String) -> Bool {
         lhs.utf16.elementsEqual(rhs.utf16)
     }
 
@@ -313,7 +338,7 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
         return (value as? NSNumber)?.boolValue
     }
 
-    private func pastedRange(
+    private static func pastedRange(
         for pastedText: String,
         selectionAfterPaste: NSRange,
         fieldUTF16Length: Int
@@ -337,7 +362,7 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
         )
     }
 
-    private func resolvedPastedRange(
+    static func resolvedPastedRange(
         for pastedText: String,
         selectionAfterPaste: NSRange?,
         fieldText: String
@@ -376,7 +401,11 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
             ) {
                 return boundaryMatch
             }
-            return nil
+            return normalizedMappedMatch(
+                for: normalizedPastedText,
+                in: fieldText,
+                selectionAfterPaste: nil
+            )
         }
 
         if let exactMatch = nearestMatch(
@@ -387,43 +416,114 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
             return exactMatch
         }
 
-        guard selectionAfterPaste.length == 0 else { return nil }
+        if selectionAfterPaste.length == 0, !normalizedPastedText.isEmpty {
+            let expectedLength = pastedText.utf16.count
+            let maximumLengthAdjustment = min(max(expectedLength / 4, 8), 128)
+            let caretLocation = min(max(selectionAfterPaste.location, 0), field.length)
 
-        let expectedLength = pastedText.utf16.count
-        let maximumLengthAdjustment = min(max(expectedLength / 4, 8), 128)
-        guard !normalizedPastedText.isEmpty else { return nil }
-        let caretLocation = min(max(selectionAfterPaste.location, 0), field.length)
+            // Browser editors can expose the caret immediately before their own
+            // trailing whitespace. Search only the closest boundaries around it.
+            for endOffset in symmetricOffsets(upTo: 8) {
+                let candidateEnd = caretLocation + endOffset
+                guard candidateEnd >= 0, candidateEnd <= field.length else { continue }
 
-        // Browser editors can expose the caret immediately before their own
-        // trailing whitespace. Search only the closest boundaries around it.
-        for endOffset in symmetricOffsets(upTo: 8) {
-            let candidateEnd = caretLocation + endOffset
-            guard candidateEnd >= 0, candidateEnd <= field.length else { continue }
+                for lengthOffset in symmetricOffsets(upTo: maximumLengthAdjustment) {
+                    let candidateLength = expectedLength + lengthOffset
+                    guard candidateLength >= 0, candidateLength <= candidateEnd else { continue }
 
-            for lengthOffset in symmetricOffsets(upTo: maximumLengthAdjustment) {
-                let candidateLength = expectedLength + lengthOffset
-                guard candidateLength >= 0, candidateLength <= candidateEnd else { continue }
-
-                let candidateRange = NSRange(
-                    location: candidateEnd - candidateLength,
-                    length: candidateLength
-                )
-                let candidateText = field.substring(with: candidateRange)
-                if AutoLearnTextNormalizer.accessibilityComparable(candidateText)
-                    == normalizedPastedText
-                {
-                    return candidateRange
+                    let candidateRange = NSRange(
+                        location: candidateEnd - candidateLength,
+                        length: candidateLength
+                    )
+                    let candidateText = field.substring(with: candidateRange)
+                    if AutoLearnTextNormalizer.accessibilityComparable(candidateText)
+                        == normalizedPastedText
+                    {
+                        return candidateRange
+                    }
                 }
             }
         }
 
+        return normalizedMappedMatch(
+            for: normalizedPastedText,
+            in: fieldText,
+            selectionAfterPaste: selectionAfterPaste
+        )
+    }
+
+    private static func normalizedMappedMatch(
+        for normalizedPastedText: String,
+        in fieldText: String,
+        selectionAfterPaste: NSRange?
+    ) -> NSRange? {
+        guard !normalizedPastedText.isEmpty else { return nil }
+        var normUnits: [UInt16] = []
+        var origStarts: [Int] = []
+        var origEnds: [Int] = []
+        normUnits.reserveCapacity(fieldText.utf16.count)
+        origStarts.reserveCapacity(fieldText.utf16.count)
+        origEnds.reserveCapacity(fieldText.utf16.count)
+
+        var utf16Offset = 0
+        for char in fieldText {
+            let charLen = char.utf16.count
+            let charStart = utf16Offset
+            let charEnd = utf16Offset + charLen
+            utf16Offset = charEnd
+
+            let normalizedChar = String(char)
+                .replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\r", with: "\n")
+                .replacingOccurrences(of: "\u{2028}", with: "\n")
+                .replacingOccurrences(of: "\u{2029}", with: "\n")
+                .replacingOccurrences(of: "\u{00A0}", with: " ")
+                .replacingOccurrences(of: "\u{FEFF}", with: "")
+                .replacingOccurrences(of: "\u{200B}", with: "")
+                .replacingOccurrences(of: "\u{200C}", with: "")
+                .replacingOccurrences(of: "\u{200D}", with: "")
+                .replacingOccurrences(of: "\u{2060}", with: "")
+                .replacingOccurrences(of: "\u{FFFC}", with: "")
+                .precomposedStringWithCanonicalMapping
+            for unit in normalizedChar.utf16 {
+                normUnits.append(unit)
+                origStarts.append(charStart)
+                origEnds.append(charEnd)
+            }
+        }
+        guard !normUnits.isEmpty else { return nil }
+
+        let normNS = String(utf16CodeUnits: normUnits, count: normUnits.count) as NSString
+        var searchRange = NSRange(location: 0, length: normNS.length)
+        var mappedMatches: [NSRange] = []
+        while searchRange.length > 0 {
+            let match = normNS.range(of: normalizedPastedText, options: [], range: searchRange)
+            guard match.location != NSNotFound, match.length > 0 else { break }
+            let origStart = origStarts[match.location]
+            let origEnd = origEnds[match.location + match.length - 1]
+            mappedMatches.append(NSRange(location: origStart, length: origEnd - origStart))
+            let nextLocation = match.location + 1
+            guard nextLocation < normNS.length else { break }
+            searchRange = NSRange(location: nextLocation, length: normNS.length - nextLocation)
+        }
+
+        if mappedMatches.count == 1 {
+            return mappedMatches[0]
+        }
+        if let selectionAfterPaste {
+            return nearestMatch(
+                in: mappedMatches,
+                near: selectionAfterPaste.location,
+                pastedLength: normalizedPastedText.utf16.count
+            )
+        }
         return nil
     }
 
     /// Web editors may turn pasted boundary whitespace into their own leading
     /// space or trailing newline. Match the unchanged core exactly and leave
     /// the editor-owned whitespace outside the observed pasted range.
-    private func uniqueBoundaryWhitespaceMatch(
+    private static func uniqueBoundaryWhitespaceMatch(
         for pastedText: String,
         in fieldText: String
     ) -> NSRange? {
@@ -436,7 +536,7 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
         return matches.count == 1 ? matches[0] : nil
     }
 
-    private func symmetricOffsets(upTo maximum: Int) -> [Int] {
+    private static func symmetricOffsets(upTo maximum: Int) -> [Int] {
         guard maximum > 0 else { return [0] }
         var offsets = [0]
         offsets.reserveCapacity(maximum * 2 + 1)
@@ -447,7 +547,7 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
         return offsets
     }
 
-    private func exactMatches(for pastedText: String, in fieldText: String) -> [NSRange] {
+    private static func exactMatches(for pastedText: String, in fieldText: String) -> [NSRange] {
         let field = fieldText as NSString
         var searchRange = NSRange(location: 0, length: field.length)
         var matches: [NSRange] = []
@@ -466,7 +566,7 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
         return matches
     }
 
-    private func nearestMatch(
+    private static func nearestMatch(
         in matches: [NSRange],
         near location: Int,
         pastedLength: Int
@@ -479,7 +579,7 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
         }
     }
 
-    private func isValid(_ range: NSRange, inUTF16Length length: Int) -> Bool {
+    private static func isValid(_ range: NSRange, inUTF16Length length: Int) -> Bool {
         range.location != NSNotFound
             && range.location >= 0
             && range.length >= 0

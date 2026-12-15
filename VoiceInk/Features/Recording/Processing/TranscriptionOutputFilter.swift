@@ -121,14 +121,21 @@ struct TranscriptionOutputFilter {
         let escaped = NSRegularExpression.escapedPattern(for: trimmed)
 
         guard usesWordBoundaries(for: trimmed) else {
-            // 直後が読点ならそれを含めて削除する。読点が無い場合も、直後が区切り
-            // 記号か文末であれば削除する。そのとき直前の読点も一緒に消し、
-            // 「…ここまで、えーと」のように読点だけが残るのを防ぐ。
-            return "(?:\(escaped))[、,，]|[、,，]?(?:\(escaped))(?=[\(delimiterCharacters)]|$)"
+            if trimmed.count == 1 {
+                // 1文字フィラー（「ま」等）は「いま、」「そのまま、」「ひま、」の語尾誤爆を防ぐため、
+                // 左境界（文頭・句読点・括弧等）かつ直後の読点 [、,，] を必須にする。
+                return "(?:^|(?<=[\(leadingBoundaryCharacters)]))(?:(?:\(escaped))[、,，])"
+            }
+            // 2文字以上の非空白区切りフィラーも左境界を必須にしつつ、
+            // 「…ここまで、えーと」のように直前読点＋文末フィラーをまとめて消す挙動を維持する。
+            return "(?:^|(?<=[\(leadingBoundaryCharacters)]))(?:\(escaped))[、,，]|(?:[、,，]|(?:^|(?<=[\(leadingBoundaryCharacters)])))(?:\(escaped))(?=[\(delimiterCharacters)]|$)"
         }
 
         return "\\b\(escaped)\\b[,.]?"
     }
+
+    /// 空白で語を区切らない言語で、フィラーの直前に置かれたときに左境界として許可する文字。
+    private static let leadingBoundaryCharacters = #"\s。．.！!？?；;：:、,，（(「『【"#
 
     /// 空白で語を区切らない言語で、フィラーの直後に置かれたときに削除を許可する文字。
     private static let delimiterCharacters = #"\s。．.！!？?；;：:）)」』】、,，"#
