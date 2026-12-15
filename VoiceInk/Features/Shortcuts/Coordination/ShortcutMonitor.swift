@@ -12,7 +12,9 @@ final class ShortcutMonitor {
     private let worker: ShortcutMonitorWorker
     private let tapThread = ShortcutEventTapThread.shared
     private let workspaceNotificationCenter: NotificationCenter
+    private let appNotificationCenter: NotificationCenter
     private var lifecycleObservers: [NSObjectProtocol] = []
+    private var appLifecycleObservers: [NSObjectProtocol] = []
 
     init(
         owner: String = "shortcuts",
@@ -25,7 +27,8 @@ final class ShortcutMonitor {
         hasPendingDoubleTap: @escaping @Sendable (ShortcutAction, TimeInterval) -> Bool = { _, _ in false },
         allowsInput: @escaping @Sendable () -> Bool = { UserSessionInputPolicy.allowsShortcutHandling },
         allowsDispatch: @escaping @MainActor @Sendable () -> Bool = { UserSessionInputPolicy.allowsShortcutDispatch },
-        workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter
+        workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
+        appNotificationCenter: NotificationCenter = .default
     ) {
         UserSessionInputPolicy.startObserving()
         worker = ShortcutMonitorWorker(
@@ -39,6 +42,7 @@ final class ShortcutMonitor {
             allowsDispatch: allowsDispatch
         )
         self.workspaceNotificationCenter = workspaceNotificationCenter
+        self.appNotificationCenter = appNotificationCenter
         ShortcutDiagnostics.register(self, owner: owner)
         for (name, reason) in [
             (NSWorkspace.didWakeNotification, "wake"),
@@ -49,6 +53,15 @@ final class ShortcutMonitor {
                 Task { @MainActor in self?.recoverEventTap(reason: reason) }
             })
         }
+        appLifecycleObservers.append(
+            appNotificationCenter.addObserver(
+                forName: NSApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.recoverEventTap(reason: "app-active") }
+            }
+        )
     }
 
     @discardableResult
@@ -117,6 +130,7 @@ final class ShortcutMonitor {
 
     isolated deinit {
         for observer in lifecycleObservers { workspaceNotificationCenter.removeObserver(observer) }
+        for observer in appLifecycleObservers { appNotificationCenter.removeObserver(observer) }
         stop()
     }
 }

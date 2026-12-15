@@ -285,6 +285,7 @@ struct VoiceInkApp: App {
                 mainWindowNavigation: mainWindowNavigation
             )
             .environmentObject(menuBarManager)
+            .environmentObject(recordingShortcutManager)
         } label: {
             let image: NSImage = {
                 let ratio = $0.size.height / $0.size.width

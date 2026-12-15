@@ -80,10 +80,14 @@ class RecordingShortcutManager: ObservableObject {
     init(engine: VoiceInkEngine, recorderUIManager: RecorderUIManager) {
         ShortcutMigration.migrateLegacyShortcutsIfNeeded()
 
-        self.primaryRecordingShortcut = ShortcutMigration.migrateShortcutSelection(
+        let primaryRecordingShortcut = ShortcutMigration.migrateShortcutSelection(
             action: .primaryRecording,
             allowsNone: false
         )
+        if primaryRecordingShortcut == .custom {
+            ShortcutStore.seedShortcut(.rightOption, for: .primaryRecording)
+        }
+        self.primaryRecordingShortcut = primaryRecordingShortcut
         self.secondaryRecordingShortcut = ShortcutMigration.migrateShortcutSelection(
             action: .secondaryRecording,
             allowsNone: true

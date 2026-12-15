@@ -1,0 +1,80 @@
+import pathlib
+import re
+import unittest
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+SHORTCUT_FILE = REPO_ROOT / "VoiceInk/Features/Shortcuts/Models/Shortcut.swift"
+MIGRATION_FILE = REPO_ROOT / "VoiceInk/Features/Shortcuts/State/ShortcutMigration.swift"
+MANAGER_FILE = REPO_ROOT / "VoiceInk/Features/Shortcuts/Coordination/RecordingShortcutManager.swift"
+MONITOR_FILE = REPO_ROOT / "VoiceInk/Features/Shortcuts/Coordination/ShortcutMonitor.swift"
+APP_FILE = REPO_ROOT / "VoiceInk/App/VoiceInk.swift"
+
+
+class RightOptionShortcutContractTests(unittest.TestCase):
+    def test_shortcut_defines_right_option_preset(self) -> None:
+        source = SHORTCUT_FILE.read_text(encoding="utf-8")
+        self.assertRegex(
+            source,
+            r"static\s+var\s+rightOption\s*:\s*(?:Self|Shortcut)\s*\{\s*"
+            r"\.modifierOnly\(\s*keyCode:\s*UInt16\(kVK_RightOption\)\s*,\s*modifierFlags:\s*\[\.option\]\s*\)\s*\}",
+            "Shortcut.rightOption must be defined with kVK_RightOption and [.option]",
+        )
+
+    def test_migration_does_not_skip_recording_actions_in_legacy_preset(self) -> None:
+        source = MIGRATION_FILE.read_text(encoding="utf-8")
+        match = re.search(
+            r"if\s+let\s+shortcut\s*=\s*legacyPresetShortcut\(for:\s*storedValue\)([^{]*)\{",
+            source,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match, "legacyPresetShortcut branch not found")
+        self.assertNotIn(
+            "isRecordingShortcutAction",
+            match.group(1),
+            "legacyPresetShortcut branch must not guard with !isRecordingShortcutAction(action)",
+        )
+        self.assertNotIn(
+            "!isRecordingShortcutAction(action)",
+            source,
+            "ShortcutMigration.swift must not skip recording actions with !isRecordingShortcutAction(action)",
+        )
+
+    def test_recording_shortcut_manager_seeds_right_option_default(self) -> None:
+        source = MANAGER_FILE.read_text(encoding="utf-8")
+        self.assertRegex(
+            source,
+            r"if\s+primaryRecordingShortcut\s*==\s*\.custom\s*\{\s*"
+            r"ShortcutStore\.seedShortcut\(\.rightOption,\s*for:\s*\.primaryRecording\)\s*\}",
+            "RecordingShortcutManager.init must seed .rightOption for .primaryRecording when .custom",
+        )
+
+    def test_shortcut_monitor_observes_app_did_become_active(self) -> None:
+        source = MONITOR_FILE.read_text(encoding="utf-8")
+        self.assertIn(
+            "NSApplication.didBecomeActiveNotification",
+            source,
+            "ShortcutMonitor must observe NSApplication.didBecomeActiveNotification for immediate tap recovery",
+        )
+        self.assertRegex(
+            source,
+            r"appLifecycleObservers[\s\S]*NSApplication\.didBecomeActiveNotification[\s\S]*recoverEventTap",
+        )
+        self.assertRegex(
+            source,
+            r"isolated\s+deinit\s*\{[\s\S]*?for\s+observer\s+in\s+appLifecycleObservers\s*\{\s*appNotificationCenter\.removeObserver\(observer\)\s*\}",
+            "ShortcutMonitor.deinit must remove appLifecycleObservers",
+        )
+
+    def test_menu_bar_extra_receives_recording_shortcut_manager(self) -> None:
+        source = APP_FILE.read_text(encoding="utf-8")
+        match = re.search(r"MenuBarExtra\([^)]*\)\s*\{(.*?)\}\s*label:", source, re.DOTALL)
+        self.assertIsNotNone(match, "MenuBarExtra block not found in VoiceInk.swift")
+        self.assertIn(
+            ".environmentObject(recordingShortcutManager)",
+            match.group(1),
+            "MenuBarExtra must inject recordingShortcutManager via environmentObject",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

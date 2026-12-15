@@ -124,9 +124,7 @@ enum ShortcutMigration {
             return selection
         }
 
-        if let shortcut = legacyPresetShortcut(for: storedValue),
-            !isRecordingShortcutAction(action)
-        {
+        if let shortcut = legacyPresetShortcut(for: storedValue) {
             ShortcutStore.setShortcut(shortcut, for: action)
             saveShortcutSelection(.custom, forKey: userDefaultsKey, removing: legacyKey)
             return .custom
@@ -162,10 +160,6 @@ enum ShortcutMigration {
     static func migrateLegacyKeyboardShortcut(for action: ShortcutAction) {
         defer {
             removeLegacyKeyboardShortcut(for: action)
-        }
-
-        guard !isRecordingShortcutAction(action) else {
-            return
         }
 
         guard
@@ -210,15 +204,6 @@ enum ShortcutMigration {
             return .modifierOnly(keyCode: UInt16(kVK_RightShift), modifierFlags: [.shift])
         default:
             return nil
-        }
-    }
-
-    private static func isRecordingShortcutAction(_ action: ShortcutAction) -> Bool {
-        switch action {
-        case .primaryRecording, .secondaryRecording:
-            return true
-        default:
-            return false
         }
     }
 

@@ -94,6 +94,10 @@ struct Shortcut: Codable, Equatable, Hashable, Sendable {
         Self(kind: .mouseButton, keyCode: buttonNumber, modifierFlags: modifierFlags)
     }
 
+    static var rightOption: Self {
+        .modifierOnly(keyCode: UInt16(kVK_RightOption), modifierFlags: [.option])
+    }
+
     static var rightCommand: Self {
         .modifierOnly(keyCode: UInt16(kVK_RightCommand), modifierFlags: [.command])
     }
