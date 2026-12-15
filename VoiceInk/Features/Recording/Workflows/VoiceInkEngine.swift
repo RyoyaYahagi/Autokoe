@@ -175,11 +175,19 @@ class VoiceInkEngine: NSObject, ObservableObject {
             requestRecordPermission { [self] granted in
                 if granted {
                     Task { @MainActor [self] in
-                        guard self.activeRecordingStartID == startID, !self.shouldCancelRecording else { return }
-                        guard await self.passesRecordingPreflight(),
-                            self.activeRecordingStartID == startID,
-                            !self.shouldCancelRecording
-                        else {
+                        guard self.activeRecordingStartID == startID, !self.shouldCancelRecording else {
+                            if self.activeRecordingStartID == startID {
+                                await self.finishActiveRecorderCancellation()
+                            }
+                            return
+                        }
+                        guard await self.passesRecordingPreflight() else {
+                            return
+                        }
+                        guard self.activeRecordingStartID == startID, !self.shouldCancelRecording else {
+                            if self.activeRecordingStartID == startID {
+                                await self.finishActiveRecorderCancellation()
+                            }
                             return
                         }
                         guard self.recorderUIManager?.isRecorderPanelVisible ?? false else {
@@ -192,7 +200,12 @@ class VoiceInkEngine: NSObject, ObservableObject {
                                 output: { _ in },
                                 startID: startID,
                                 onCancel: {}
-                            ) else { return }
+                            ) else {
+                                if self.activeRecordingStartID == startID {
+                                    await self.finishActiveRecorderCancellation()
+                                }
+                                return
+                            }
 
                             try await self.recorder.startRecording(toOutputFile: permanentURL)
 
@@ -202,13 +215,23 @@ class VoiceInkEngine: NSObject, ObservableObject {
                             else {
                                 ShortcutDiagnostics.notice("recording-start result=aborted startID=\(startID) currentStart=\(self.activeRecordingStartID == startID) visible=\(self.recorderUIManager?.isRecorderPanelVisible ?? false) cancelled=\(self.shouldCancelRecording)")
                                 let shouldKeepRecordingFile = self.shouldCancelRecording
-                                if self.activeRecordingStartID == startID {
+                                if self.activeRecordingStartID == startID || self.activeRecordingStartID == nil {
                                     await self.recorder.stopRecording()
+                                }
+                                if self.activeRecordingStartID == startID {
                                     if !shouldKeepRecordingFile {
                                         self.recordedFile = nil
                                     }
                                     self.recordingState = .idle
                                     self.activeRecordingStartID = nil
+                                    self.shouldCancelRecording = false
+                                    await self.cleanupResources()
+                                    await self.recorderUIManager?.dismissRecorderPanel()
+                                } else if self.activeRecordingStartID == nil && self.recordingState == .starting {
+                                    self.recordingState = .idle
+                                    self.shouldCancelRecording = false
+                                    await self.cleanupResources()
+                                    await self.recorderUIManager?.dismissRecorderPanel()
                                 }
                                 return
                             }
@@ -353,7 +376,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
     // MARK: - Pipeline Dispatch
 
     private func resetStaleTranscribingStateIfNeeded() async {
-        guard activeRecordingStartID == nil, recordingState == .transcribing else { return }
+        guard activeRecordingStartID == nil, activePipelineTranscriptionID == nil, recordingState != .idle else { return }
         transcriptionProgress = nil
         recordingState = .idle
         await recorderUIManager?.dismissRecorderPanel()
@@ -461,10 +484,17 @@ class VoiceInkEngine: NSObject, ObservableObject {
                 // Stop/VAD is still draining; no pipeline exists to own cancellation cleanup.
                 await finishActiveRecorderCancellation()
             } else {
+                activePipelineTranscriptionID = nil
                 partialTranscript = ""
+                transcriptionProgress = nil
+                shouldCancelRecording = false
                 recordingState = .idle
             }
         case .idle, .busy:
+            if activePipelineTranscriptionID != nil {
+                requestRecordingCancellation()
+                activePipelineTranscriptionID = nil
+            }
             partialTranscript = ""
             transcriptionProgress = nil
             shouldCancelRecording = false
@@ -506,8 +536,10 @@ class VoiceInkEngine: NSObject, ObservableObject {
         await saveCanceledRecording()
         recordedFile = nil
         partialTranscript = ""
+        shouldCancelRecording = false
         recordingState = .idle
         await cleanupResources()
+        await recorderUIManager?.dismissRecorderPanel()
     }
 
     private func saveCanceledRecording() async {

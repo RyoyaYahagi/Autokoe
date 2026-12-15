@@ -560,8 +560,7 @@ final class RecordingShortcutModeHandler {
             logDecision(action, phase: "up", result: "ignored-no-matching-press")
             return
         }
-        guard let pressedAt = shortcutPressStartTime, eventTime >= pressedAt else { return }
-        let pressDuration = eventTime - pressedAt
+        let pressDuration = shortcutPressStartTime.map { max(0, eventTime - $0) } ?? 0
         heldShortcut.withLock { $0 = nil }
         shortcutPressStartTime = nil
         isShortcutPressed = false
