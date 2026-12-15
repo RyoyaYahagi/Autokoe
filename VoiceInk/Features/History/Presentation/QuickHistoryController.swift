@@ -11,6 +11,7 @@ final class QuickHistoryController: NSObject {
     private var targetApplication: NSRunningApplication?
     private var lastExternalApplication: NSRunningApplication?
     private var activationObserver: NSObjectProtocol?
+    private var isPasting = false
 
     private override init() {
         super.init()
@@ -141,14 +142,19 @@ final class QuickHistoryController: NSObject {
     }
 
     private func performPaste(_ transcription: Transcription) {
+        guard !isPasting else { return }
+        isPasting = true
         let text = transcription.preferredHistoryText
         let targetApplication = resolvedTargetApplication() ?? targetApplication
         self.targetApplication = nil
         dismiss()
 
         targetApplication?.activate(options: [.activateIgnoringOtherApps])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-            CursorPaster.pasteAtCursor(text)
+        Task { @MainActor [weak self] in
+            defer { self?.isPasting = false }
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            let pasteTask = CursorPaster.startPasteAtCursor(text)
+            _ = await pasteTask.value
         }
     }
 
