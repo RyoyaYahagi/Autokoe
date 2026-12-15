@@ -16,6 +16,10 @@ enum AutoLearnTextNormalizer {
             .replacingOccurrences(of: "\u{00A0}", with: " ")
             .replacingOccurrences(of: "\u{FEFF}", with: "")
             .replacingOccurrences(of: "\u{200B}", with: "")
+            .replacingOccurrences(of: "\u{200C}", with: "")
+            .replacingOccurrences(of: "\u{200D}", with: "")
+            .replacingOccurrences(of: "\u{2060}", with: "")
+            .replacingOccurrences(of: "\u{FFFC}", with: "")
 
         let normalizedBlankLines = normalizedLineEndings
             .split(separator: "\n", omittingEmptySubsequences: false)
@@ -35,7 +39,7 @@ enum AutoLearnTextNormalizer {
     static func isBlank(_ text: String) -> Bool {
         for scalar in text.unicodeScalars {
             switch scalar.value {
-            case 0x0009...0x000D, 0x0020, 0x0085, 0x00A0, 0x200B, 0x2028, 0x2029, 0xFEFF:
+            case 0x0009...0x000D, 0x0020, 0x0085, 0x00A0, 0x200B, 0x200C, 0x200D, 0x2028, 0x2029, 0x2060, 0xFEFF, 0xFFFC:
                 continue
             default:
                 if !CharacterSet.whitespacesAndNewlines.contains(scalar) {

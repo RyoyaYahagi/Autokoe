@@ -348,5 +348,39 @@ struct AutoLearnCorrectionDiffTests {
         require(bracketedDecisions.count == 1 && bracketedDecisions[0].incorrectTextToReplace == "クロード" && bracketedDecisions[0].correctedVocabularyTerm == "Claude",
                 "Japanese bracketed edit must review as クロード -> Claude")
         print("PASS Japanese kana/colloquial filter guards")
+
+        // Notes / Electron invisible-character normalization and UTF-16 mapped range resolution.
+        require(
+            AutoLearnTextNormalizer.accessibilityComparable("\u{FFFC}テスト\u{200C}\u{200D}\u{2060}文字列") == "テスト文字列",
+            "AutoLearnTextNormalizer must strip FFFC/200C/200D/2060"
+        )
+        require(
+            AutoLearnTextNormalizer.isBlank("\u{FFFC}\u{200C}\u{200D}\u{2060}\u{00A0} "),
+            "AutoLearnTextNormalizer.isBlank must treat invisible object/joiner chars as blank"
+        )
+
+        let notesField = "\u{FFFC}メモ見出し\nこんにちは\u{00A0}世界\u{200B}テスト"
+        let pastedNotes = "こんにちは 世界"
+        let nilSelectionRange = AutoLearnAXRuntime.resolvedPastedRange(
+            for: pastedNotes,
+            selectionAfterPaste: nil,
+            fieldText: notesField
+        )
+        require(nilSelectionRange != nil, "resolvedPastedRange must resolve FFFC/NBSP/ZWSP field with nil selection")
+        if let range = nilSelectionRange {
+            let extracted = (notesField as NSString).substring(with: range)
+            require(
+                AutoLearnTextNormalizer.accessibilityComparable(extracted) == pastedNotes,
+                "mapped range must extract equivalent text (got \(extracted))"
+            )
+        }
+
+        let zeroSelectionRange = AutoLearnAXRuntime.resolvedPastedRange(
+            for: pastedNotes,
+            selectionAfterPaste: NSRange(location: 0, length: 0),
+            fieldText: notesField
+        )
+        require(zeroSelectionRange == nilSelectionRange, "resolvedPastedRange must resolve with (0, 0) selection too")
+        print("PASS Notes/Electron invisible-char normalizer and UTF-16 mapped range resolution")
     }
 }
