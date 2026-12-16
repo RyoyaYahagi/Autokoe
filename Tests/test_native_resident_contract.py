@@ -26,6 +26,7 @@ class NativeResidentUIContractTests(unittest.TestCase):
         end = source.index("let eventDelay =", begin)
         dispatch = source[begin:end]
         self.assertIn("frontmostApplication?.processIdentifier == scopedProcessID", dispatch)
+        self.assertIn("!IsSecureEventInputEnabled()", dispatch)
         self.assertIn("pasteboardStillOwnedByPasteSession", dispatch)
         self.assertIn("vDown.postToPid(scopedProcessID)", dispatch)
         self.assertIn("vUp.postToPid(scopedProcessID)", dispatch)

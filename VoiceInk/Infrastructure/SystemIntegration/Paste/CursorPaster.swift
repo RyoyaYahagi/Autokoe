@@ -113,6 +113,7 @@ class CursorPaster {
         // App-scoped changes use the stock clipboard flow and its existing consent.
         // Remote/direct typing and immediate send do not have the same target guarantee.
         let allowsInputAppRule = method == .standard && shouldRestoreClipboard && !sendKey.isEnabled
+            && !IsSecureEventInputEnabled()
         var scopedProcessID: pid_t?
         if allowsInputAppRule && AutoLearnSettings.appliesScopedRules,
             let target = NSWorkspace.shared.frontmostApplication,
@@ -414,7 +415,8 @@ class CursorPaster {
         if let scopedProcessID {
             // Re-check on the main thread immediately before enqueueing events,
             // then address only the verified process, never the global paste route.
-            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == scopedProcessID,
+            guard !IsSecureEventInputEnabled(),
+                NSWorkspace.shared.frontmostApplication?.processIdentifier == scopedProcessID,
                 pasteboardStillOwnedByPasteSession(NSPasteboard.general,
                     expectedText: expectedText, sessionID: sessionID)
             else { return .commandNotPosted }
