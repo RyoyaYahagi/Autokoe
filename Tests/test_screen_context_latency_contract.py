@@ -17,7 +17,8 @@ class ScreenContextLatencyAndDoublePasteContractTests(unittest.TestCase):
         self.assertRegex(
             source,
             r"resolveScreenContextSnapshot\(timeoutNanoseconds:\s*200_000_000\)\s*"
-            r"guard\s+recordedFile\s*==\s*audioURL,\s*!shouldCancelRecording\s+else",
+            r"guard\s+recordedFile\s*==\s*audioURL,\s*"
+            r"recordingState\s*==\s*\.transcribing,\s*!shouldCancelRecording\s+else",
         )
         self.assertRegex(
             source,

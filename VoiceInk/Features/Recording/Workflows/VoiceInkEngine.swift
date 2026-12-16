@@ -19,6 +19,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
     var currentSession: TranscriptionSession?
     var activeRecordingStartID: UUID?
     var activeAutoStopID: UUID?
+    private var savedCanceledAudioURL: URL?
     private var finishingRecorderCancellation = false
     var recordingSpeechGate: RecordingSpeechGate?
     var recordingGuardTask: Task<Void, Never>?
@@ -159,6 +160,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
             }
             activePipelineTranscriptionID = nil
             activeAutoStopID = nil
+            savedCanceledAudioURL = nil
             shouldCancelRecording = false
             partialTranscript = ""
 
@@ -562,18 +564,22 @@ class VoiceInkEngine: NSObject, ObservableObject {
         onlyIf isCurrent: @MainActor () -> Bool = { true }
     ) async {
         guard isCurrent(), let audioFileURL = transcription.audioFileURL,
-            let audioURL = URL(string: audioFileURL),
+            let audioURL = URL(string: audioFileURL), savedCanceledAudioURL != audioURL,
             FileManager.default.fileExists(atPath: audioURL.path)
         else { return }
 
         let duration = await AudioFileMetadata.duration(for: audioURL)
-        guard isCurrent(), FileManager.default.fileExists(atPath: audioURL.path) else { return }
+        // A stop can have saved this clip while another request was reading its
+        // metadata. Add one history item, not a second one on cancellation.
+        guard isCurrent(), savedCanceledAudioURL != audioURL,
+            FileManager.default.fileExists(atPath: audioURL.path) else { return }
         transcription.markAsCanceledTranscription(duration: duration)
 
         modelContext.insert(transcription)
 
         do {
             try modelContext.save()
+            savedCanceledAudioURL = audioURL
             NotificationCenter.default.post(name: .transcriptionCreated, object: transcription)
         } catch {
             logger.error("Failed to save canceled recording: \(error, privacy: .public)")
