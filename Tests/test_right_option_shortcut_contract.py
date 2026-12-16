@@ -129,5 +129,23 @@ class RightOptionShortcutContractTests(unittest.TestCase):
             "showRecorderPanel failure must reset isRecorderPanelVisible to false",
         )
 
+    def test_hybrid_stop_hands_free_prevents_up_double_toggle(self) -> None:
+        source = MANAGER_FILE.read_text(encoding="utf-8")
+        self.assertRegex(
+            source,
+            r"if wasHandsFreeRecording \{[\s\S]*?activeShortcutStoppedHandsFree = true[\s\S]*?await toggleRecorderPanel\(\)",
+            "handleShortcutDown must mark activeShortcutStoppedHandsFree before awaiting toggleRecorderPanel",
+        )
+        self.assertRegex(
+            source,
+            r"case \.hybrid:\s*if stoppedHandsFree \{[\s\S]*?result: \"hands-free-stopped\"",
+            "handleShortcutUp must handle stoppedHandsFree before checking pressDuration or isActiveRecordingSession",
+        )
+        self.assertIn(
+            "!preservingRecording && !activeShortcutStoppedHandsFree && isRecorderVisible()",
+            source,
+            "resetShortcutStates must not call finishHeldRecording when activeShortcutStoppedHandsFree is true",
+        )
+
 if __name__ == "__main__":
     unittest.main()
