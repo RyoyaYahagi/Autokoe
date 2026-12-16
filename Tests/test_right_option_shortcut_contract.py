@@ -112,8 +112,8 @@ class RightOptionShortcutContractTests(unittest.TestCase):
         )
         self.assertRegex(
             source,
-            r"private func finishActiveRecorderCancellation\(\) async \{[\s\S]*?shouldCancelRecording = false[\s\S]*?recordingState = \.idle[\s\S]*?dismissRecorderPanel\(\)",
-            "finishActiveRecorderCancellation must reset shouldCancelRecording and dismiss recorder panel",
+            r"private func finishActiveRecorderCancellation\(\) async \{[\s\S]*?dismissRecorderPanel\(\)[\s\S]*?shouldCancelRecording = false[\s\S]*?recordingState = \.idle",
+            "finishActiveRecorderCancellation must dismiss the old panel before making a new recording possible",
         )
         self.assertRegex(
             source,

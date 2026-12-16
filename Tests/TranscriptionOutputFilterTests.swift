@@ -57,5 +57,25 @@ final class FillerWordManager {
             precondition(actual == input, "Must preserve \(input), got \(actual)")
         }
         print("PASS Japanese ma/maa filler safe removal and non-destructive boundary guards")
+
+        FillerWordManager.shared.fillerWords.append(contentsOf: ["mm", "mh"])
+        let outputCases: [(String, String)] = [
+            ("式 f(x) は {x + 1}。[API v2] (補足B)。", "式 f(x) は {x + 1}。[API v2] (補足B)。"),
+            ("dict.get(key) と list[0]、幅は 20 mm。", "dict.get(key) と list[0]、幅は 20 mm。"),
+            ("インダクタは 22 mH。", "インダクタは 22 mH。"),
+            ("<em>強調</em> と https://example.test/f(a)?v=[x]", "<em>強調</em> と https://example.test/f(a)?v=[x]"),
+            ("[雑音]  (咳) こんにちは <noise>  [拍手]", "こんにちは"),
+            ("これは \u{60}[雑音]\u{60} という表記です。", "これは \u{60}[雑音]\u{60} という表記です。"),
+            ("list[noise] と 「[雑音]」", "list[noise] と 「[雑音]」"),
+            ("[雑音]", ""),
+        ]
+        var failures = 0
+        for (input, expected) in outputCases {
+            let actual = TranscriptionOutputFilter.filter(input)
+            let passed = actual == expected
+            print(passed ? "PASS literal/noise case" : "FAIL literal/noise case")
+            if !passed { failures += 1; print("Expected \(expected); got \(actual) for \(input)") }
+        }
+        if failures > 0 { exit(1) }
     }
 }

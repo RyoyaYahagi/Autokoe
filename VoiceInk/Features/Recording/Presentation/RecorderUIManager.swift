@@ -285,7 +285,9 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting {
 
     func cancelRecording() async {
         guard let engine = engine else { return }
+        let presentationID = recorderPresentationID
         await engine.cancelRecording()
+        guard recorderPresentationID == presentationID, engine.recordingState == .idle else { return }
         await dismissRecorderPanel()
     }
 

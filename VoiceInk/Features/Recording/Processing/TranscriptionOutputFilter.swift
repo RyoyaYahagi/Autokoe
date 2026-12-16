@@ -28,28 +28,21 @@ struct TranscriptionOutputFilter {
         }
     }
 
-    private static let tagBlockRegex = try? NSRegularExpression(
-        pattern: #"<([A-Za-z][A-Za-z0-9:_-]*)[^>]*>[\s\S]*?</\1>"#
+    private static let nonSpeech = #"(?:雑音|ノイズ|無音|咳|拍手|笑い|noise|silence|cough|applause|laughter)"#
+    // A bracket is not evidence of hallucination. Keep real notes, code/URLs,
+    // markup, and quoted marker names. Strip only known standalone noise tags.
+    private static let nonSpeechMarkerRegex = try? NSRegularExpression(
+        pattern: #"(?<![\w\x60"'「『“‘])(?:\[[ \t]*"# + nonSpeech + #"[ \t]*\]|\([ \t]*"#
+            + nonSpeech + #"[ \t]*\)|<[ \t]*"# + nonSpeech + #"[ \t]*/?>)(?![\w\x60"'」』”’])"#,
+        options: .caseInsensitive
     )
-    private static let hallucinationRegexes: [NSRegularExpression] = [
-        #"\[.*?\]"#,  // []
-        #"\(.*?\)"#,  // ()
-        #"\{.*?\}"#,  // {}
-    ].compactMap { try? NSRegularExpression(pattern: $0) }
     private static let horizontalWhitespaceRegex = try? NSRegularExpression(pattern: #"[ \t]{2,}"#)
     private static let fillerPlanCache = FillerPlanCache()
 
     static func filter(_ text: String, language: String? = nil) -> String {
         var filteredText = text
 
-        // Remove <TAG>...</TAG> blocks
-        if let regex = tagBlockRegex {
-            let range = NSRange(filteredText.startIndex..., in: filteredText)
-            filteredText = regex.stringByReplacingMatches(in: filteredText, options: [], range: range, withTemplate: "")
-        }
-
-        // Remove bracketed hallucinations
-        for regex in hallucinationRegexes {
+        if let regex = nonSpeechMarkerRegex {
             let range = NSRange(filteredText.startIndex..., in: filteredText)
             filteredText = regex.stringByReplacingMatches(
                 in: filteredText, options: [], range: range, withTemplate: "")
@@ -190,6 +183,9 @@ private enum FillerWordCleanup {
                 let start = offsets[range.location]
                 let end = offsets[NSMaxRange(range)]
                 guard start >= 0, end > start, !protected[start..<end].contains(true) else { return }
+                // Ambiguous filler/measurement abbreviations can be in an
+                // existing user's list. Keep units after a number (e.g. 20 mm).
+                if isMeasurementUnit(in: characters, from: start, to: end) { return }
                 // Preserve a literal quoted word, such as: The word is "um".
                 if start > 0, end < characters.count,
                     openingQuotes.contains(characters[start - 1]), closingQuotes.contains(characters[end]) { return }
@@ -283,6 +279,16 @@ private enum FillerWordCleanup {
             index = end
         }
         return String(output)
+    }
+
+    private static func isMeasurementUnit(in text: [Character], from start: Int, to end: Int) -> Bool {
+        guard end - start == 2, ["mm", "mh", "hm"].contains(String(text[start..<end]).lowercased())
+        else { return false }
+        var position = start
+        while position > 0, text[position - 1].isWhitespace, !text[position - 1].isNewline {
+            position -= 1
+        }
+        return position > 0 && text[position - 1].isNumber
     }
 
     private static func canCapitalize(at index: Int, in characters: [Character], protected: [Bool]) -> Bool {
