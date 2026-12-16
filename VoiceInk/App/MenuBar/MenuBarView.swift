@@ -1,3 +1,5 @@
+import AppKit
+import Combine
 import SwiftUI
 
 struct MenuBarView: View {
@@ -11,6 +13,7 @@ struct MenuBarView: View {
     @ObservedObject private var launchAtLoginManager = LaunchAtLoginManager.shared
     @ObservedObject var audioDeviceManager = AudioDeviceManager.shared
     @AppStorage(OnboardingSettings.completedV2Key) private var hasCompletedOnboardingV2 = false
+    @State private var captureState: RecordingState = .idle
 
     var body: some View {
         VStack {
@@ -20,6 +23,7 @@ struct MenuBarView: View {
                 onboardingMenu
             }
         }
+        .onReceive(engine.$recordingState.removeDuplicates()) { captureState = $0 }
     }
 
     private var onboardingMenu: some View {
@@ -38,8 +42,18 @@ struct MenuBarView: View {
 
     private var completedOnboardingMenu: some View {
         Group {
-            Button("Toggle Recorder") {
+            Button(captureState == .recording ? "録音を停止" : "録音を開始") {
                 recorderUIManager.handleToggleRecorderPanelNotification()
+            }
+            .disabled(captureState != .idle && captureState != .recording)
+            if captureState != .idle {
+                Button(captureState.isActiveRecordingSession ? "録音を取り消す" : "処理を取り消す") {
+                    Task { @MainActor in await recorderUIManager.cancelRecording() }
+                }
+            }
+            Button("学習候補…") {
+                menuBarManager.activateForPresentedWindow()
+                openWindow(id: AutoLearnReviewWindow.windowID)
             }
 
             Divider()
@@ -82,6 +96,16 @@ struct MenuBarView: View {
                 LastTranscriptionService.copyLastTranscription(from: engine.modelContext)
             }
             .keyboardShortcut("c", modifiers: [.command, .shift])
+
+            Button("履歴…") {
+                mainWindowNavigation.navigate(to: .history)
+                showMainWindow()
+            }
+
+            Button("辞書…") {
+                mainWindowNavigation.navigate(to: .dictionary)
+                showMainWindow()
+            }
 
             Button("Quick History") {
                 menuBarManager.openQuickHistory()
@@ -133,4 +157,27 @@ struct MenuBarView: View {
         }
     }
 
+}
+
+/// Subscribe only to the phase; partial transcripts do not refresh the menu icon.
+struct MenuBarAutokoeIcon: View {
+    let engine: VoiceInkEngine
+    let image: NSImage
+    @State private var phase: RecordingState = .idle
+
+    var body: some View {
+        Group {
+            switch phase {
+            case .idle:
+                Image(nsImage: image).accessibilityLabel("Autokoe")
+            case .recording:
+                Image(systemName: "record.circle").accessibilityLabel("Autokoe 録音中")
+            case .starting:
+                Image(systemName: "mic").accessibilityLabel("Autokoe 録音準備中")
+            case .transcribing, .enhancing, .busy:
+                Image(systemName: "ellipsis.circle").accessibilityLabel("Autokoe 処理中")
+            }
+        }
+        .onReceive(engine.$recordingState.removeDuplicates()) { phase = $0 }
+    }
 }

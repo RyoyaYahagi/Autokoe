@@ -9,7 +9,7 @@ private final class AutoLearnSuggestionPanel: NSPanel {
 
 @MainActor
 final class AutoLearnSuggestionController: ObservableObject {
-    static let shared = AutoLearnSuggestionController()
+    static let shared = AutoLearnSuggestionController(presentsPanel: false)
     static let dismissalSeconds = 10
 
     @Published private(set) var suggestions: [AutoLearnSuggestion] = []
@@ -42,7 +42,7 @@ final class AutoLearnSuggestionController: ObservableObject {
         if suggestion != previous {
             errorMessage = nil
             secondsRemaining = Self.dismissalSeconds
-            scheduleDismissal()
+            if presentsPanel { scheduleDismissal() }
         }
         if presentsPanel, panel == nil {
             present()
@@ -58,7 +58,7 @@ final class AutoLearnSuggestionController: ObservableObject {
         Task {
             do {
                 if approve {
-                    try await service.applySuggestion(suggestion)
+                    _ = try await service.approveInInputApp(suggestion)
                 } else {
                     try await service.dismissSuggestion(suggestion)
                 }

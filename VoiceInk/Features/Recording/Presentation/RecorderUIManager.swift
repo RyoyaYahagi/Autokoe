@@ -65,6 +65,7 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting {
     private var panelInvalidationTask: Task<Void, Never>?
     private var didSetupNotifications = false
     private var lifecycleCancellable: AnyCancellable?
+    private var panelPhaseCancellable: AnyCancellable?
     private var recorderPresentationID = UUID()
     private var recorderScreenSelection = RecorderScreenSelection()
 
@@ -83,13 +84,26 @@ class RecorderUIManager: ObservableObject, RecorderPanelPresenting {
     func configure(engine: VoiceInkEngine, recorder: Recorder) {
         self.engine = engine
         self.recorder = recorder
+        panelPhaseCancellable = engine.$recordingState.removeDuplicates().sink { [weak self] phase in
+            Task { @MainActor [weak self] in
+                guard let self, self.engine?.recordingState == phase else { return }
+                if phase == .recording {
+                    if self.isRecorderPanelVisible { self.showRecorderPanel() }
+                } else {
+                    // Keep the logical session intact while no physical panel
+                    // is needed: start, cancellation, recognition, and cleanup.
+                    self.hideRecorderPanel()
+                }
+            }
+        }
         setupNotifications()
     }
 
     // MARK: - Recorder Panel Management
 
     private func showRecorderPanel() {
-        guard let engine = engine, let recorder = recorder else { return }
+        guard let engine = engine, let recorder = recorder,
+            engine.recordingState == .recording else { return }
         let screen = recorderScreenSelection.resolve()
 
         let shown: Bool

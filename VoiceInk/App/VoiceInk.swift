@@ -267,6 +267,11 @@ struct VoiceInkApp: App {
             CommandGroup(replacing: .newItem) {}
         }
 
+        Window("学習候補", id: AutoLearnReviewWindow.windowID) {
+            AutoLearnReviewWindow()
+        }
+        .defaultSize(width: 700, height: 490)
+
         Settings {
             SettingsView()
                 .environmentObject(menuBarManager)
@@ -294,7 +299,7 @@ struct VoiceInkApp: App {
                 return $0
             }(NSImage(named: "menuBarIcon")!)
 
-            Image(nsImage: image)
+            MenuBarAutokoeIcon(engine: engine, image: image)
                 .background(MainWindowRequestBridge(menuBarManager: menuBarManager))
         }
         .menuBarExtraStyle(.menu)

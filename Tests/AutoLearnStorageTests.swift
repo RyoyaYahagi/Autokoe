@@ -19,6 +19,7 @@ struct AutoLearnStorageTests {
         try await testPendingQueueBoundaryAndRepair(in: tempDir)
         try await testProposalStorePersistenceAndDismissal(in: tempDir)
         try await testProposalStoreRepair(in: tempDir)
+        try await testScopedReview(in: tempDir)
     }
 
     static func testPendingQueueLifecycle(in root: URL) async throws {
@@ -180,5 +181,89 @@ struct AutoLearnStorageTests {
             "repaired proposal store must report healthy")
         require(try await store.all().isEmpty, "repaired proposal store must load empty")
         print("PASS AutoLearnReviewProposalStore corrupt-file detection and repair")
+    }
+    @MainActor
+    static func testScopedReview(in root: URL) async throws {
+        let proposals = root.appendingPathComponent("scoped-proposals.json")
+        let store = AutoLearnReviewProposalStore(fileURL: proposals)
+        let appA = AutoLearnInputScope(bundleID: "org.example.notes", name: "Notes A")!
+        let appB = AutoLearnInputScope(bundleID: "org.example.mail", name: "Mail B")!
+        let token1 = UUID()
+        let token2 = UUID()
+        let common = "GitHub"
+        func observe(_ source: String, _ target: String, _ scope: AutoLearnInputScope,
+                     _ observation: UUID, threshold: Int = 2) async throws {
+            let candidate = AutoLearnReviewCandidate(candidateID: UUID(), originalText: source,
+                correctedText: target, observationID: observation, inputScope: scope)
+            let decision = AutoLearnReviewDecision(candidateID: candidate.candidateID,
+                learningAction: .addReplacementOnly, incorrectTextToReplace: source,
+                correctedVocabularyTerm: target)
+            let existing = try await store.countedSuggestions()
+            _ = try await store.update(decisions: [decision], candidates: [candidate],
+                minimumCorrections: threshold, eligibleDecisions: existing + [decision])
+        }
+
+        try await observe("ギットハブ", common, appA, token1)
+        try await observe("ギツトハブ", common, appA, token2)
+        try await observe("ギットハブ", common, appB, token2)
+        try await observe("ギットハブ", common, appA, token1)
+        require(try await store.all().isEmpty, "different source, app and retry do not reach threshold together")
+        try await observe("ギットハブ", common, appA, token2)
+        let promotedA = try await store.all()
+        require(promotedA.count == 1 && promotedA[0].inputScope?.bundleID == appA.bundleID
+            && promotedA[0].observationCount == 2, "two different dictations for same pair/app promote exactly one row")
+        try await observe("ギットハブ", common, appB, token1)
+        let promotedBoth = try await store.all()
+        require(promotedBoth.count == 2, "same exact pair can be independently reviewed per app")
+
+        let file = root.appendingPathComponent("test-scoped-rules.json")
+        let rules = AutoLearnScopedRuleStore(fileURL: file)
+        require(try rules.list().isEmpty, "observation/review must not approve")
+        // Use once is the same non-learning path as production: consume its one current proposal.
+        try await store.removeApprovedSuggestion(promotedA[0])
+        let afterOnce = try await store.all()
+        require(afterOnce.count == 1 && afterOnce[0].inputScope?.bundleID == appB.bundleID,
+            "once only removes current pair/app review row")
+        require(try rules.list().isEmpty, "once must not persist a rule")
+        try await observe("ギットハブ", common, appA, UUID(), threshold: 1)
+        let candidateToDismiss = try await store.all().first { $0.inputScope?.bundleID == appA.bundleID && $0.originals.first?.text == "ギットハブ" }!
+        try await store.dismiss(candidateToDismiss)
+        try await observe("ギットハブ", common, appA, UUID(), threshold: 1)
+        let afterDismiss = try await store.all().filter { $0.originals.first?.text == "ギットハブ" }
+        require(afterDismiss.count == 1 && afterDismiss[0].inputScope?.bundleID == appB.bundleID,
+            "dismissal must not suppress the same pair in another app")
+
+        require(try rules.approve(scope: appB, source: "repo", destination: "GitHub"),
+            "explicit approval creates app-scoped entry")
+        require(try rules.applying(to: "repo repository REPO", bundleID: appB.bundleID) == "GitHub repository GitHub",
+            "non-cascading matching and ASCII word boundaries")
+        require(try rules.applying(to: "repo", bundleID: appA.bundleID) == "repo",
+            "do not apply across apps")
+        require(try rules.applying(to: "repo", bundleID: nil) == "repo",
+            "unidentified input never receives rules")
+        require(try rules.approve(scope: appB, source: "GitHub", destination: "Hub"),
+            "second non-cyclic entry")
+        require(try rules.applying(to: "repo GitHub", bundleID: appB.bundleID) == "GitHub Hub",
+            "approved replacements do not feed subsequent replacements")
+        do {
+            _ = try rules.approve(scope: appB, source: "Hub", destination: "repo")
+            require(false, "rule cycles must be rejected")
+        } catch AutoLearnScopedRuleStore.StoreError.invalidRule {}
+        require(try rules.approve(scope: appB, source: "repo", destination: "Source"),
+            "later explicit approval may change just its old pair")
+        let reopened = AutoLearnScopedRuleStore(fileURL: file)
+        require(try reopened.applying(to: "repo", bundleID: appB.bundleID) == "Source",
+            "scope persists on restart")
+        require(try reopened.undoLatest()?.destination == "Source", "undo persists on restart")
+        require(try reopened.applying(to: "repo GitHub", bundleID: appB.bundleID) == "GitHub Hub",
+            "undo restores previous pair and preserves unrelated rule")
+        try Data("{malformed".utf8).write(to: file)
+        let unreadable = AutoLearnScopedRuleStore(fileURL: file)
+        do {
+            _ = try unreadable.approve(scope: appB, source: "repo", destination: "Source")
+            require(false, "corrupt file must never be overwritten silently")
+        } catch is DecodingError {}
+        require(try String(contentsOf: file, encoding: .utf8) == "{malformed", "keep recovery material")
+        print("PASS AutoLearn scoped pairs, deduplication, consent, once, isolation, undo and corrupt storage")
     }
 }

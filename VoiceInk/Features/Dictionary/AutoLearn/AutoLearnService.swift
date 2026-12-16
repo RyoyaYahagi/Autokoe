@@ -172,6 +172,28 @@ actor AutoLearnService {
         await refreshSuggestionPanel()
     }
 
+    func approveInInputApp(_ suggestion: AutoLearnSuggestion) async throws -> Bool {
+        guard isPrepared, isEnabled,
+            let current = try await reviewProposalStore.matching(suggestion),
+            current.isValid, let app = current.inputScope,
+            current.originals.count == 1, let source = current.originals.first?.text,
+            isEnabled else { return false }
+        _ = try await AutoLearnScopedRuleStore.shared.approve(scope: app, source: source,
+            destination: current.replacementText)
+        try await reviewProposalStore.removeApprovedSuggestion(current)
+        await refreshSuggestionPanel()
+        return true
+    }
+
+    /// The user has already edited the paragraph. Do not paste again or register a rule.
+    func keepThisEditOnly(_ suggestion: AutoLearnSuggestion) async throws -> Bool {
+        guard isPrepared, isEnabled,
+            let current = try await reviewProposalStore.matching(suggestion) else { return false }
+        try await reviewProposalStore.removeApprovedSuggestion(current)
+        await refreshSuggestionPanel()
+        return true
+    }
+
     func dismissSuggestion(_ suggestion: AutoLearnSuggestion) async throws {
         guard isPrepared, isEnabled else { return }
         try await reviewProposalStore.dismiss(suggestion)
@@ -399,7 +421,7 @@ actor AutoLearnService {
         let identity = appByToken.removeValue(forKey: token)
         guard snapshotCancellationGeneration == cancellationGeneration else { return }
         await recordFieldReadFailureIfNeeded(snapshot: snapshot, app: identity)
-        await persistSnapshot(snapshot, app: identity)
+        await persistSnapshot(snapshot, app: identity, observationID: token.id)
     }
 
     private func finalizeIfFocusLeft(token: AutoLearnPasteToken) async {
@@ -435,7 +457,8 @@ actor AutoLearnService {
         await completeSession(token: token)
     }
 
-    private func persistSnapshot(_ outcome: AutoLearnSnapshotOutcome, app identity: AutoLearnAppIdentity?) async {
+    private func persistSnapshot(_ outcome: AutoLearnSnapshotOutcome, app identity: AutoLearnAppIdentity?,
+        observationID: UUID) async {
         guard isEnabled, isPrepared,
             case .snapshot(let snapshot) = outcome
         else { return }
@@ -445,7 +468,9 @@ actor AutoLearnService {
         guard !candidates.isEmpty else { return }
 
         do {
-            let insertedCount = try await pendingQueue.enqueue(candidates)
+            let scope = identity?.allowsInputAppRule == true
+                ? AutoLearnInputScope(bundleID: identity?.appID, name: identity?.appName) : nil
+            let insertedCount = try await pendingQueue.enqueue(candidates, observationID: observationID, inputScope: scope)
             if insertedCount > 0 {
                 await recordCandidatesQueuedIfNeeded(count: insertedCount, app: identity)
                 notifyReviewStateChanged()

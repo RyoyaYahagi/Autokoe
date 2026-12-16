@@ -8,6 +8,9 @@ actor AutoLearnReviewProposalStore {
         var suggestionOrder: Int?
         var originalContext: String? = nil
         var correctedContext: String? = nil
+        var inputScope: AutoLearnInputScope? = nil
+        // Legacy destination totals cannot say how many times this pair occurred.
+        var pairObservations: Set<UUID>? = nil
 
         func decision(replacementText: String) -> AutoLearnReviewDecision {
             AutoLearnReviewDecision(candidateID: candidateID, learningAction: .addReplacementOnly,
@@ -80,28 +83,31 @@ actor AutoLearnReviewProposalStore {
 
     func all() throws -> [AutoLearnSuggestion] {
         try loadIfNeeded()
-        let superseded = Self.supersededPairs(in: corrections)
-        return corrections.compactMap { correction -> (order: Int, suggestion: AutoLearnSuggestion)? in
-            let ready = correction.originals.filter { original in
-                original.suggestionOrder != nil
-                    && !superseded.contains(Self.correctionKey(source: original.text, destination: correction.replacementText))
-                    && AutoLearnReviewEligibility.accepts(source: original.text,
-                        destination: correction.replacementText)
+        var visible: [(order: Int, suggestion: AutoLearnSuggestion)] = []
+        for correction in corrections {
+            for original in correction.originals {
+                guard let order = original.suggestionOrder, let observations = original.pairObservations,
+                    !observations.isEmpty, AutoLearnReviewEligibility.accepts(source: original.text,
+                        destination: correction.replacementText) else { continue }
+                let item = AutoLearnSuggestion.Original(id: original.id, text: original.text,
+                    originalContext: original.originalContext, correctedContext: original.correctedContext)
+                let suggestion = AutoLearnSuggestion(replacementText: correction.replacementText,
+                    originals: [item], inputScope: original.inputScope, observationCount: observations.count)
+                visible.append((order, suggestion))
             }
-            guard let order = ready.compactMap(\.suggestionOrder).min() else { return nil }
-            return (order, AutoLearnSuggestion(replacementText: correction.replacementText,
-                originals: ready.map { .init(id: $0.id, text: $0.text,
-                    originalContext: $0.originalContext, correctedContext: $0.correctedContext) }))
-        }.sorted {
+        }
+        visible.sort {
             $0.order == $1.order ? $0.suggestion.id < $1.suggestion.id : $0.order < $1.order
-        }.map(\.suggestion)
+        }
+        return visible.map { $0.suggestion }
     }
 
     func matching(_ suggestion: AutoLearnSuggestion) throws -> AutoLearnSuggestion? {
-        guard let current = try all().first(where: { $0.id == suggestion.id }) else { return nil }
-        let originals = current.originals.filter { suggestion.originals.contains($0) }
-        guard !originals.isEmpty else { return nil }
-        return AutoLearnSuggestion(replacementText: current.replacementText, originals: originals)
+        try all().first {
+            $0.originalIDs == suggestion.originalIDs && $0.replacementText == suggestion.replacementText
+                && $0.inputScope?.bundleID == suggestion.inputScope?.bundleID
+                && $0.originals.map(\.text) == suggestion.originals.map(\.text)
+        }
     }
 
     func countedSuggestions() throws -> [AutoLearnReviewDecision] {
@@ -165,61 +171,45 @@ actor AutoLearnReviewProposalStore {
                 let destination = decision.correctedVocabularyTerm,
                 AutoLearnReviewEligibility.accepts(source: source, destination: destination),
                 eligiblePairs.contains(Self.correctionKey(source: source, destination: destination)),
-                !updatedDismissedPairs.contains(Self.correctionKey(source: source, destination: destination))
+                !Self.isDismissed(source: source, destination: destination,
+                    scope: candidate.inputScope, in: updatedDismissedPairs)
             else { continue }
 
-            let replacementText = WordReplacementVariants.destinationKey(for: destination)
-            let sourceKey = WordReplacementVariants.key(for: source)
+            let replacement = WordReplacementVariants.destinationKey(for: destination)
+            let key = Self.scopedSourceKey(source, scope: candidate.inputScope)
             let index: Int
-            var emptiedGroupIndices: [Int] = []
-            for otherIndex in corrections.indices
-            where corrections[otherIndex].replacementText != replacementText
-                && !corrections[otherIndex].originals.isEmpty {
-                corrections[otherIndex].originals.removeAll {
-                    WordReplacementVariants.key(for: $0.text) == sourceKey
-                }
-                if corrections[otherIndex].originals.isEmpty {
-                    emptiedGroupIndices.append(otherIndex)
-                }
-            }
-            for emptiedIndex in emptiedGroupIndices.sorted(by: >) {
-                corrections.remove(at: emptiedIndex)
-            }
-            if let existing = corrections.firstIndex(where: {
-                $0.replacementText == replacementText
-            }) {
+            if let existing = corrections.firstIndex(where: { $0.replacementText == replacement }) {
                 index = existing
             } else {
                 index = corrections.endIndex
-                corrections.append(CountedReplacement(replacementText: replacementText, count: 0, originals: []))
+                corrections.append(CountedReplacement(replacementText: replacement, count: 1, originals: []))
             }
             var correction = corrections[index]
-            var isNewCandidate = true
+            let pairIndex: Int
             if let existing = correction.originals.firstIndex(where: {
-                WordReplacementVariants.key(for: $0.text) == sourceKey
+                Self.scopedSourceKey($0.text, scope: $0.inputScope) == key
             }) {
-                isNewCandidate = correction.originals[existing].candidateID != candidate.candidateID
-                correction.originals[existing].candidateID = candidate.candidateID
-                correction.originals[existing].originalContext = candidate.originalText
-                correction.originals[existing].correctedContext = candidate.correctedText
+                pairIndex = existing
             } else {
+                pairIndex = correction.originals.endIndex
                 correction.originals.append(ObservedOriginal(id: UUID(), candidateID: candidate.candidateID,
                     text: source.trimmingCharacters(in: .whitespacesAndNewlines)
                         .precomposedStringWithCanonicalMapping,
-                    suggestionOrder: nil, originalContext: candidate.originalText,
-                    correctedContext: candidate.correctedText))
+                    suggestionOrder: nil, inputScope: candidate.inputScope))
             }
-            // Multiple spellings corrected to one target in a single dictation
-            // count once. Legacy queue entries retain candidate-based counting.
-            let observationID = candidate.observationID ?? candidate.candidateID
-            var observed = correction.observationIDs
-                ?? Set(correction.lastObservationID.map { [$0] } ?? [])
-            if isNewCandidate, !observed.contains(observationID), correction.count < 3 {
-                correction.count = AutoLearnSettings.clampedMinimumCorrections(correction.count + 1)
-                correction.lastObservationID = observationID
-                observed.insert(observationID)
-            }
-            correction.observationIDs = observed
+            var pair = correction.originals[pairIndex]
+            var observations = pair.pairObservations ?? []
+            // A replay of one physical observation never increases the count.
+            // Each source -> destination in each app has independent evidence.
+            let id = candidate.observationID ?? candidate.candidateID
+            if observations.count < 3 { observations.insert(id) }
+            pair.pairObservations = observations
+            pair.candidateID = candidate.candidateID
+            pair.originalContext = candidate.originalText
+            pair.correctedContext = candidate.correctedText
+            pair.inputScope = candidate.inputScope
+            correction.originals[pairIndex] = pair
+            correction.count = max(correction.count, observations.count) // legacy decoding only
             corrections[index] = correction
         }
 
@@ -229,10 +219,12 @@ actor AutoLearnReviewProposalStore {
             let destination = correction.replacementText
             correction.originals.removeAll {
                 let key = Self.correctionKey(source: $0.text, destination: destination)
-                return !eligiblePairs.contains(key) || updatedDismissedPairs.contains(key)
+                return !eligiblePairs.contains(key)
+                    || Self.isDismissed(source: $0.text, destination: destination,
+                        scope: $0.inputScope, in: updatedDismissedPairs)
             }
             for originalIndex in correction.originals.indices {
-                if correction.count < threshold {
+                if (correction.originals[originalIndex].pairObservations?.count ?? 0) < threshold {
                     correction.originals[originalIndex].suggestionOrder = nil
                 } else if correction.originals[originalIndex].suggestionOrder == nil {
                     correction.originals[originalIndex].suggestionOrder = order
@@ -241,52 +233,51 @@ actor AutoLearnReviewProposalStore {
             }
             corrections[index] = correction
         }
+        corrections.removeAll { $0.originals.isEmpty }
         guard corrections != snapshot else { return 0 }
-        try saveChanges(restoring: snapshot, dismissedPairs: updatedDismissedPairs)
+        try saveChanges(restoring: snapshot)
         return suggestedReplacementIDs.subtracting(previousSuggestionIDs).count
     }
 
+    /// Resolve only the exact shown pair. Other apps and competing destinations stay reviewable.
     func removeApprovedSuggestion(_ suggestion: AutoLearnSuggestion) throws {
-        let originalIDs = suggestion.originalIDs
-        guard !originalIDs.isEmpty else { return }
-        try loadIfNeeded()
-        let snapshot = corrections
-        let sources = Set(suggestion.originals.map { WordReplacementVariants.key(for: $0.text) })
-        let updatedPairs = dismissedPairs.union(correctionPairs(for: sources, excluding: suggestion.replacementText))
-        for index in corrections.indices {
-            let destination = corrections[index].replacementText
-            corrections[index].originals.removeAll {
-                ($0.suggestionOrder != nil && originalIDs.contains($0.id))
-                    || updatedPairs.contains(Self.correctionKey(source: $0.text, destination: destination))
-            }
-        }
-        guard corrections != snapshot else { return }
-        try saveChanges(restoring: snapshot, dismissedPairs: updatedPairs)
+        try resolve(suggestion, blockFuture: false)
     }
 
     func dismiss(_ suggestion: AutoLearnSuggestion) throws {
-        guard let dismissed = try matching(suggestion) else { return }
-        let snapshot = corrections
-        let sources = Set(dismissed.originals.map { WordReplacementVariants.key(for: $0.text) })
-        let updatedPairs = dismissedPairs.union(correctionPairs(for: sources))
-        for index in corrections.indices {
-            let destination = corrections[index].replacementText
-            corrections[index].originals.removeAll {
-                updatedPairs.contains(Self.correctionKey(source: $0.text, destination: destination))
-            }
-        }
-        // 保存失敗時にメモリと dismissedPairs ファイルが不整合にならないようロールバック経路を使う。
-        try saveChanges(restoring: snapshot, dismissedPairs: updatedPairs)
+        try resolve(suggestion, blockFuture: true)
     }
 
-    private func correctionPairs(for sources: Set<String>, excluding replacement: String? = nil) -> Set<String> {
-        var pairs = Set<String>()
-        for correction in corrections where correction.replacementText != replacement {
-            for original in correction.originals where sources.contains(WordReplacementVariants.key(for: original.text)) {
-                pairs.insert(Self.correctionKey(source: original.text, destination: correction.replacementText))
+    private func resolve(_ suggestion: AutoLearnSuggestion, blockFuture: Bool) throws {
+        guard let current = try matching(suggestion) else { return }
+        let snapshot = corrections
+        var updated = dismissedPairs
+        if blockFuture {
+            for original in current.originals {
+                updated.insert(Self.scopedPairKey(source: original.text, destination: current.replacementText,
+                    scope: current.inputScope))
             }
         }
-        return pairs
+        let ids = current.originalIDs
+        for index in corrections.indices {
+            corrections[index].originals.removeAll { ids.contains($0.id) }
+        }
+        corrections.removeAll { $0.originals.isEmpty }
+        try saveChanges(restoring: snapshot, dismissedPairs: updated)
+    }
+
+    private static func scopedSourceKey(_ source: String, scope: AutoLearnInputScope?) -> String {
+        WordReplacementVariants.key(for: source) + "\u{0}" + (scope?.bundleID ?? "")
+    }
+
+    private static func scopedPairKey(source: String, destination: String, scope: AutoLearnInputScope?) -> String {
+        correctionKey(source: source, destination: destination) + "\u{0}" + (scope?.bundleID ?? "")
+    }
+
+    private static func isDismissed(source: String, destination: String, scope: AutoLearnInputScope?,
+        in pairs: Set<String>) -> Bool {
+        pairs.contains(correctionKey(source: source, destination: destination))
+            || pairs.contains(scopedPairKey(source: source, destination: destination, scope: scope))
     }
 
     /// Preserve the complete old document, including vocabulary-only proposals
@@ -426,16 +417,18 @@ actor AutoLearnReviewProposalStore {
             group.lastObservationID = correction.lastObservationID ?? group.lastObservationID
             group.observationIDs = (group.observationIDs ?? []).union(correction.observationIDs
                 ?? Set(correction.lastObservationID.map { [$0] } ?? []))
-            var sources = Set(group.originals.map { WordReplacementVariants.key(for: $0.text) })
+            var sources = Set(group.originals.map { scopedSourceKey($0.text, scope: $0.inputScope) })
             for var original in correction.originals {
                 original.text = original.text.trimmingCharacters(in: .whitespacesAndNewlines)
                     .precomposedStringWithCanonicalMapping
                 guard AutoLearnLocalReviewPolicy.fitsLimits(source: original.text, destination: replacement),
-                    !dismissedPairs.contains(correctionKey(source: original.text, destination: replacement)),
+                    !isDismissed(source: original.text, destination: replacement, scope: original.inputScope, in: dismissedPairs),
                     !knownIDs.contains(original.id),
-                    sources.insert(WordReplacementVariants.key(for: original.text)).inserted else { continue }
+                    sources.insert(scopedSourceKey(original.text, scope: original.inputScope)).inserted else { continue }
                 knownIDs.insert(original.id)
-                if let order = original.suggestionOrder, order < 0 { original.suggestionOrder = nil }
+                if original.pairObservations == nil || (original.suggestionOrder ?? 0) < 0 {
+                    original.suggestionOrder = nil
+                }
                 group.originals.append(original)
             }
             groups[index] = group
@@ -462,30 +455,10 @@ actor AutoLearnReviewProposalStore {
         return AutoLearnLocalReviewPolicy.fitsLimits(source: source, destination: destination)
     }
 
-    private static func supersededPairs(in corrections: [CountedReplacement]) -> Set<String> {
-        var latest: [String: (destination: String, order: Int)] = [:]
-        var superseded = Set<String>()
-        for correction in corrections {
-            for original in correction.originals {
-                guard AutoLearnReviewEligibility.accepts(source: original.text,
-                    destination: correction.replacementText) else { continue }
-                let sourceKey = WordReplacementVariants.key(for: original.text)
-                let order = original.suggestionOrder ?? -1
-                if let previous = latest[sourceKey], previous.destination != correction.replacementText {
-                    if order < previous.order {
-                        superseded.insert(correctionKey(source: original.text, destination: correction.replacementText))
-                        continue
-                    }
-                    superseded.insert(correctionKey(source: original.text, destination: previous.destination))
-                }
-                latest[sourceKey] = (correction.replacementText, order)
-            }
-        }
-        return superseded
-    }
-
     private var suggestedReplacementIDs: Set<String> {
-        Set(corrections.filter { $0.originals.contains { $0.suggestionOrder != nil } }.map(\.replacementText))
+        Set(corrections.flatMap(\.originals).filter {
+            $0.suggestionOrder != nil && !($0.pairObservations?.isEmpty ?? true)
+        }.map { $0.id.uuidString })
     }
 
     private var nextSuggestionOrder: Int {

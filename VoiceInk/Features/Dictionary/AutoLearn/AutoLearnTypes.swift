@@ -170,6 +170,7 @@ struct AutoLearnReviewCandidate: Sendable {
     let originalText: String
     let correctedText: String
     var observationID: UUID? = nil
+    var inputScope: AutoLearnInputScope? = nil
 }
 
 enum AutoLearnReviewAction: String, Codable, Sendable {
@@ -212,12 +213,15 @@ struct AutoLearnSuggestion: Identifiable, Equatable, Sendable {
         let text: String
         var originalContext: String? = nil
         var correctedContext: String? = nil
-        }
+    }
 
     let replacementText: String
     let originals: [Original]
 
-    var id: String { replacementText }
+    var inputScope: AutoLearnInputScope? = nil
+    var observationCount: Int = 0
+
+    var id: String { originals.first?.id.uuidString ?? replacementText }
     var originalIDs: Set<UUID> { Set(originals.map(\.id)) }
 
     var isValid: Bool {

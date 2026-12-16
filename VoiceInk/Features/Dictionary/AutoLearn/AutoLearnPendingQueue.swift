@@ -14,6 +14,7 @@ actor AutoLearnPendingQueue {
         let originalText: String
         let correctedText: String
         var observationID: UUID? = nil
+        var inputScope: AutoLearnInputScope? = nil
         var reviewStatus: ReviewStatus
 
         var reviewCandidate: AutoLearnReviewCandidate {
@@ -21,7 +22,8 @@ actor AutoLearnPendingQueue {
                 candidateID: candidateID,
                 originalText: originalText,
                 correctedText: correctedText,
-                observationID: observationID
+                observationID: observationID,
+                inputScope: inputScope
             )
         }
 
@@ -30,6 +32,7 @@ actor AutoLearnPendingQueue {
             case originalText
             case correctedText
             case observationID
+            case inputScope
             case reviewStatus
             case detectedOriginalText
             case userCorrectedText
@@ -42,19 +45,22 @@ actor AutoLearnPendingQueue {
             originalText: String,
             correctedText: String,
             reviewStatus: ReviewStatus,
-            observationID: UUID? = nil
+            observationID: UUID? = nil,
+            inputScope: AutoLearnInputScope? = nil
         ) {
             self.candidateID = candidateID
             self.originalText = originalText
             self.correctedText = correctedText
             self.reviewStatus = reviewStatus
             self.observationID = observationID
+            self.inputScope = inputScope
         }
 
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             candidateID = try container.decode(UUID.self, forKey: .candidateID)
             observationID = try container.decodeIfPresent(UUID.self, forKey: .observationID)
+            inputScope = try container.decodeIfPresent(AutoLearnInputScope.self, forKey: .inputScope)
             reviewStatus = try container.decode(ReviewStatus.self, forKey: .reviewStatus)
 
             if let value = try container.decodeIfPresent(String.self, forKey: .originalText) {
@@ -86,6 +92,7 @@ actor AutoLearnPendingQueue {
             try container.encode(originalText, forKey: .originalText)
             try container.encode(correctedText, forKey: .correctedText)
             try container.encodeIfPresent(observationID, forKey: .observationID)
+            try container.encodeIfPresent(inputScope, forKey: .inputScope)
             try container.encode(reviewStatus, forKey: .reviewStatus)
         }
     }
@@ -132,7 +139,9 @@ actor AutoLearnPendingQueue {
         logger.notice("Auto Learn queue loaded outstanding=\(self.queuedCorrections.count, privacy: .public) interruptedReviewsRecovered=\(snapshot.filter { $0.reviewStatus == .reviewing }.count, privacy: .public)")
     }
 
-    func enqueue(_ candidates: [DetectedCorrectionCandidate], observationID: UUID = UUID()) throws -> Int {
+    func enqueue(_ candidates: [DetectedCorrectionCandidate], observationID: UUID = UUID(),
+        inputScope: AutoLearnInputScope? = nil
+    ) throws -> Int {
         guard !candidates.isEmpty else { return 0 }
         try loadIfNeeded()
         let originalQueuedCorrections = queuedCorrections
@@ -159,7 +168,8 @@ actor AutoLearnPendingQueue {
                     originalText: originalText,
                     correctedText: correctedText,
                     reviewStatus: .pending,
-                    observationID: observationID
+                    observationID: observationID,
+                    inputScope: inputScope
                 )
             )
             insertedCount += 1
