@@ -23,6 +23,10 @@ final class ShortcutMonitor {
         },
         isKeyDown: @escaping @Sendable (UInt16) -> Bool = { CGEventSource.keyState(.combinedSessionState, key: $0) },
         isShortcutPressed: @escaping @Sendable (Shortcut) -> Bool = { $0.isCurrentlyPressed },
+        modifierEventCounter: @escaping @Sendable () -> UInt32? = {
+            guard !IsSecureEventInputEnabled() else { return nil }
+            return CGEventSource.counterForEventType(.combinedSessionState, eventType: .flagsChanged)
+        },
         heldRecordingShortcut: @escaping @Sendable () -> Shortcut? = { nil },
         hasPendingDoubleTap: @escaping @Sendable (ShortcutAction, TimeInterval) -> Bool = { _, _ in false },
         allowsInput: @escaping @Sendable () -> Bool = { UserSessionInputPolicy.allowsShortcutHandling },
@@ -36,6 +40,7 @@ final class ShortcutMonitor {
             makeEventTap: makeEventTap,
             isKeyDown: isKeyDown,
             isShortcutPressed: isShortcutPressed,
+            modifierEventCounter: modifierEventCounter,
             heldRecordingShortcut: heldRecordingShortcut,
             hasPendingDoubleTap: hasPendingDoubleTap,
             allowsInput: allowsInput,
@@ -157,6 +162,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
         var requiresStandaloneRelease = false
         var recoveredMissedRelease = false
         var modifierFlagsAtPress: NSEvent.ModifierFlags = []
+        var missedReleaseCandidate = false
     }
 
     private var shortcuts: [ShortcutAction: ShortcutState] = [:]
@@ -177,6 +183,13 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
     private var onMissedRelease: (@MainActor (ShortcutAction) -> Void)?
     private var eventTap: (any ShortcutEventTap)?
     private var recoveryTimer: Timer?
+    private var tapToken = UUID()
+    private let modifierEventCounter: @Sendable () -> UInt32?
+    private var modifierSample: (session: UInt32, delivered: Int)?
+    private var pendingModifierGap = false
+    private var pendingRefresh: String?
+    private var lastRefreshAt: TimeInterval?
+    private var modifierRefreshes = 0
     private var generation: UInt64 = 0
     private var actionRevisions: [ShortcutAction: UInt64] = [:]
     private var nextActionRevision: UInt64 = 0
@@ -219,6 +232,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
         makeEventTap: @escaping EventTapFactory,
         isKeyDown: @escaping @Sendable (UInt16) -> Bool,
         isShortcutPressed: @escaping @Sendable (Shortcut) -> Bool,
+        modifierEventCounter: @escaping @Sendable () -> UInt32?,
         heldRecordingShortcut: @escaping @Sendable () -> Shortcut?,
         hasPendingDoubleTap: @escaping @Sendable (ShortcutAction, TimeInterval) -> Bool,
         allowsInput: @escaping @Sendable () -> Bool,
@@ -227,6 +241,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
         self.makeEventTap = makeEventTap
         self.isKeyDown = isKeyDown
         self.isShortcutPressed = isShortcutPressed
+        self.modifierEventCounter = modifierEventCounter
         self.heldRecordingShortcut = heldRecordingShortcut
         self.hasPendingDoubleTap = hasPendingDoubleTap
         self.allowsInput = allowsInput
@@ -286,7 +301,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
         self.onMissedRelease = onMissedRelease
 
         if eventTap == nil {
-            _ = installEventTap()
+            if installEventTap() { sampleModifierBaseline() }
         } else {
             recoverEventTap(reason: reason)
         }
@@ -355,6 +370,8 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
         publishDispatchValidity()
         recoveryTimer?.invalidate()
         recoveryTimer = nil
+        clearModifierProbe()
+        lastRefreshAt = nil
         eventTap?.stop()
         eventTap = nil
         notifyMonitoringReset(Set(shortcuts.keys))
@@ -380,9 +397,10 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
 
     private func installEventTap() -> Bool {
         let installedGeneration = generation
+        let token = UUID()
         do {
-            eventTap = try makeEventTap(Self.eventMask) { [weak self] type, event in
-                guard let self, self.generation == installedGeneration else { return false }
+            let candidate = try makeEventTap(Self.eventMask) { [weak self] type, event in
+                guard let self, self.generation == installedGeneration, self.tapToken == token else { return false }
                 if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
                     let reason = type == .tapDisabledByTimeout ? "timeout" : "user-input"
                     self.lastTapIssue = reason
@@ -392,6 +410,17 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
                 }
                 return self.handleCGEvent(type: type, event: event)
             }
+            // A valid/enabled tap can still be delivering input. Keep it and all
+            // queued actions until its replacement is live on the same tap thread.
+            guard candidate.isValid, candidate.isEnabled else {
+                candidate.stop()
+                throw ShortcutEventTapError.enableFailed
+            }
+            let previous = eventTap
+            eventTap = candidate
+            tapToken = token
+            previous?.stop()
+            clearModifierProbe()
             ShortcutDiagnostics.notice("tap owner=\(owner) generation=\(generation) result=installed enabled=\(eventTap?.isEnabled == true) tapThread=\(ShortcutEventTapThread.shared.isCurrent) mainThread=\(Thread.isMainThread) failedAttempts=\(installFailures)")
             lastInstallFailureLogAt = nil
             return true
@@ -426,7 +455,10 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
             rebuildEventTap(reason: reason)
             return
         }
-        guard !eventTap.isEnabled else { return }
+        if eventTap.isEnabled {
+            checkModifierDelivery(reason: reason, inputAllowed: inputAllowed)
+            return
+        }
         if reason == "health-check" { lastTapIssue = "disabled-at-health-check" }
         // Enable before checking held keys to avoid missing a release.
         eventTap.enable()
@@ -442,6 +474,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
             })
         }
         if eventTap.isEnabled {
+            clearModifierProbe()
             lastInstallFailureLogAt = nil
             ShortcutDiagnostics.notice("tap owner=\(owner) result=re-enabled reason=\(reason)")
         } else {
@@ -454,6 +487,84 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
             // Recreate once; later failures wait for the health check.
             rebuildEventTap(reason: "re-enable-failed.\(reason)")
         }
+    }
+
+    private func clearModifierProbe() {
+        modifierSample = nil
+        pendingModifierGap = false
+        pendingRefresh = nil
+    }
+
+    private func sampleModifierBaseline() {
+        guard shortcuts.values.contains(where: { $0.shortcut.isModifierOnly }),
+            allowsInput(), let count = modifierEventCounter() else { return }
+        modifierSample = (count, modifierEventCount)
+    }
+
+    // A Mach port can report valid/enabled without proving that it delivers
+    // flagsChanged. Never infer a stalled tap from elapsed time or idle alone.
+    private func checkModifierDelivery(reason: String, inputAllowed: Bool) {
+        let resuming = reason == "wake" || reason == "display-wake" || reason == "session-active"
+        guard resuming || reason == "health-check" || pendingRefresh != nil else { return }
+        guard shortcuts.values.contains(where: { $0.shortcut.isModifierOnly }) else {
+            clearModifierProbe()
+            return
+        }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        // A single wake can send all three notifications. Defer a locked
+        // session's request until input is allowed again.
+        if resuming, lastRefreshAt.map({ now - $0 >= 2 }) ?? true {
+            pendingRefresh = reason
+        }
+        guard inputAllowed, let count = modifierEventCounter() else {
+            modifierSample = nil
+            pendingModifierGap = false
+            return
+        }
+
+        // Check for a missing up even if other modifiers still work. Give a
+        // queued release one more health tick, except across a session break.
+        var released = Set<ShortcutAction>()
+        for action in monitoredActions {
+            guard var state = shortcuts[action], state.isDown, state.shortcut.isModifierOnly else { continue }
+            let missing = !isShortcutPressed(state.shortcut)
+            if missing && (resuming || state.missedReleaseCandidate) {
+                released.insert(action)
+            } else {
+                state.missedReleaseCandidate = missing
+                shortcuts[action] = state
+            }
+        }
+        if !released.isEmpty {
+            lastTapIssue = "missed-modifier-release"
+            ShortcutDiagnostics.warning("tap owner=\(owner) result=missed-modifier-release reason=\(reason)")
+            resetShortcutStates(for: released)
+        }
+
+        if let sample = modifierSample, count >= sample.session {
+            // Compare deltas, not totals: the tap can stall halfway through a
+            // sample. Require another health tick with no delivery to exclude
+            // in-flight callbacks. A discrepancy never replays a key press.
+            let delivered = modifierEventCount - sample.delivered
+            if pendingModifierGap && delivered == 0 && reason == "health-check" {
+                lastTapIssue = "modifier-delivery-gap"
+                pendingRefresh = pendingRefresh ?? "modifier-delivery-gap"
+            }
+            pendingModifierGap = Int(count - sample.session) > delivered
+        } else {
+            pendingModifierGap = false
+        }
+        modifierSample = (count, modifierEventCount)
+        guard let refresh = pendingRefresh else { return }
+        if let lastRefreshAt, now - lastRefreshAt < 2, reason != "health-check" { return }
+        lastRefreshAt = now
+        if installEventTap() {
+            modifierSample = (count, modifierEventCount)
+            modifierRefreshes += 1
+            ShortcutDiagnostics.notice("tap owner=\(owner) result=refreshed reason=\(refresh) count=\(modifierRefreshes)")
+        }
+        // A failed refresh retains the old tap and is retried by the timer.
     }
 
     private func rebuildEventTap(reason: String) {
@@ -878,6 +989,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
                 state.pressedAt = nil
                 state.isInterrupted = false
                 state.requiresStandaloneRelease = false
+                state.missedReleaseCandidate = false
                 state.recoveredMissedRelease = false
                 shortcuts[action] = state
                 if shouldTrigger, let pressedAt {
@@ -1115,7 +1227,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
             let sessionDown = state.shortcut.kind == .key ? isKeyDown(state.shortcut.keyCode) : state.shortcut.isCurrentlyPressed
             return "\(action.storageName):sessionDown=\(sessionDown)"
         }.sorted().joined(separator: ";")
-        return "generation=\(generation) valid=\(eventTap?.isValid == true) enabled=\(eventTap?.isEnabled == true) recoveryTimerActive=\(recoveryTimer != nil) lastIssue=\(lastTapIssue) installFailures=\(installFailures) recoveredPresses=\(recoveredPresses) ignoredRepeats=\(ignoredRepeats) ignoredModifierChords=\(ignoredModifierChords) events={down:\(keyDownCount),up:\(keyUpCount),modifiers:\(modifierEventCount),mouse:\(mouseEventCount)} lastEventAge=\(age(lastEventAt)) lastMatchAge=\(age(lastMatchAt)) lastModifierMismatch={\(lastModifierMismatch)} mismatchAge=\(age(lastModifierMismatchAt)) pressed=\(pressedActionSummary) pressedSnapshots={\(pressedSnapshots)} shortcuts={\(shortcutSummary)}"
+        return "generation=\(generation) valid=\(eventTap?.isValid == true) enabled=\(eventTap?.isEnabled == true) recoveryTimerActive=\(recoveryTimer != nil) modifierRefreshes=\(modifierRefreshes) pendingRefresh=\(pendingRefresh ?? "none") lastIssue=\(lastTapIssue) installFailures=\(installFailures) recoveredPresses=\(recoveredPresses) ignoredRepeats=\(ignoredRepeats) ignoredModifierChords=\(ignoredModifierChords) events={down:\(keyDownCount),up:\(keyUpCount),modifiers:\(modifierEventCount),mouse:\(mouseEventCount)} lastEventAge=\(age(lastEventAt)) lastMatchAge=\(age(lastMatchAt)) lastModifierMismatch={\(lastModifierMismatch)} mismatchAge=\(age(lastModifierMismatchAt)) pressed=\(pressedActionSummary) pressedSnapshots={\(pressedSnapshots)} shortcuts={\(shortcutSummary)}"
     }
 
     private static let eventMask: CGEventMask = [
