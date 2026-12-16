@@ -374,6 +374,7 @@ final class RecordingShortcutModeHandler {
     private var interruptedRecordingActions: [ShortcutAction: TimeInterval] = [:]
     private var activeShortcutCanCancelAccidentalStart = false
     private var activeShortcutIsDoubleTap = false
+    private var activeShortcutStoppedHandsFree = false
     private var stateRevision: UInt64 = 0
     private var pendingDoubleTapReleaseTimes: [ShortcutAction: TimeInterval] = [:] {
         didSet {
@@ -414,6 +415,7 @@ final class RecordingShortcutModeHandler {
         interruptedRecordingActions.removeAll()
         activeShortcutCanCancelAccidentalStart = false
         activeShortcutIsDoubleTap = false
+        activeShortcutStoppedHandsFree = false
         clearPendingDoubleTaps()
     }
 
@@ -451,7 +453,7 @@ final class RecordingShortcutModeHandler {
         let wasHoldMode = activeRecordingShortcutMode == .pushToTalk || activeRecordingShortcutMode == .hybrid
         // Finish held recordings when monitoring resets.
         let state = recordingState()
-        let shouldFinishHeldRecording = !preservingRecording && isRecorderVisible()
+        let shouldFinishHeldRecording = !preservingRecording && !activeShortcutStoppedHandsFree && isRecorderVisible()
             && wasHoldMode
             && (state == .starting || state == .recording || (state == .idle && activeShortcutCanCancelAccidentalStart))
         logDecision(activeRecordingShortcutAction, phase: "reset", result: shouldFinishHeldRecording ? "finish-held-recording" : "clear-press", detail: "preservingRecording=\(preservingRecording)")
@@ -462,6 +464,7 @@ final class RecordingShortcutModeHandler {
         activeRecordingShortcutMode = nil
         activeShortcutCanCancelAccidentalStart = false
         activeShortcutIsDoubleTap = false
+        activeShortcutStoppedHandsFree = false
         if shouldFinishHeldRecording {
             finishHeldRecording()
         }
@@ -501,6 +504,7 @@ final class RecordingShortcutModeHandler {
         activeRecordingShortcutMode = mode
         activeShortcutIsDoubleTap = mode == .doubleTap
         activeShortcutCanCancelAccidentalStart = mode != .doubleTap && canCurrentShortcutPressCancelAccidentalStart
+        activeShortcutStoppedHandsFree = false
         shortcutPressStartTime = eventTime
 
         switch mode {
@@ -518,6 +522,7 @@ final class RecordingShortcutModeHandler {
                     logDecision(action, phase: "recording", result: "ignored-engine-state")
                     return
                 }
+                activeShortcutStoppedHandsFree = true
                 logDecision(action, phase: "down", result: "stop-hands-free", detail: "mode=\(mode.rawValue)")
                 await toggleRecorderPanel()
                 return
@@ -561,6 +566,7 @@ final class RecordingShortcutModeHandler {
             return
         }
         let pressDuration = shortcutPressStartTime.map { max(0, eventTime - $0) } ?? 0
+        let stoppedHandsFree = activeShortcutStoppedHandsFree
         heldShortcut.withLock { $0 = nil }
         shortcutPressStartTime = nil
         isShortcutPressed = false
@@ -568,6 +574,7 @@ final class RecordingShortcutModeHandler {
         activeRecordingShortcutMode = nil
         activeShortcutCanCancelAccidentalStart = false
         activeShortcutIsDoubleTap = false
+        activeShortcutStoppedHandsFree = false
 
         switch mode {
         case .toggle:
@@ -587,7 +594,9 @@ final class RecordingShortcutModeHandler {
             }
 
         case .hybrid:
-            if pressDuration >= hybridPressThreshold && recordingState() == .recording {
+            if stoppedHandsFree {
+                logDecision(action, phase: "up", result: "hands-free-stopped", detail: "mode=hybrid duration=\(String(format: "%.3f", pressDuration))")
+            } else if pressDuration >= hybridPressThreshold && recordingState() == .recording {
                 guard canHandleShortcutAction() else {
                     logDecision(action, phase: "recording", result: "ignored-engine-state")
                     return
@@ -645,6 +654,7 @@ final class RecordingShortcutModeHandler {
             activeRecordingShortcutMode = nil
             activeShortcutCanCancelAccidentalStart = false
             activeShortcutIsDoubleTap = false
+            activeShortcutStoppedHandsFree = false
             pendingDoubleTapReleaseTimes.removeValue(forKey: action)
             return
         }
