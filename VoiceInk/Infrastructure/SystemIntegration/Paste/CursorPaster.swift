@@ -200,7 +200,8 @@ class CursorPaster {
                 text: textToDeliver,
                 processID: application?.processIdentifier,
                 app: AutoLearnAppIdentity(appID: appIdentifier, appName: appName, appVersion: appVersion,
-                    allowsInputAppRule: allowsInputAppRule && application?.processIdentifier == initialProcessID),
+                    allowsInputAppRule: allowsInputAppRule && !IsSecureEventInputEnabled()
+                        && application?.processIdentifier == initialProcessID),
                 commandPosted: pasteResult.didPostPasteCommand,
                 shouldObserve: !sendKey.isEnabled
             )

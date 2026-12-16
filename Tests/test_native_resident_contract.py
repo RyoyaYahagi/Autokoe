@@ -47,4 +47,3 @@ class NativeResidentUIContractTests(unittest.TestCase):
         self.assertIn("mainWindowNavigation.navigate(to: .dictionary)", menubar)
         self.assertIn("openWindow(id: AutoLearnReviewWindow.windowID)", menubar)
         self.assertIn("Window(\"学習候補\", id: AutoLearnReviewWindow.windowID)", self.source("VoiceInk.swift"))
-
