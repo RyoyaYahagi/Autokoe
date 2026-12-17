@@ -207,9 +207,11 @@ struct HistoryView: View {
             isSearching: isLoading
         ) {
             Spacer()
-            HistoryIconButton(systemName: "gearshape", help: "History settings") {
+            HistoryCommandButton("History Settings", systemImage: "slider.horizontal.3") {
                 activePanel = .settings
             }
+            .help("History Settings")
+            .accessibilityLabel("History Settings")
         }
     }
 

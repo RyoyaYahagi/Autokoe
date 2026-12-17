@@ -110,6 +110,40 @@ class DesignAContractTests(unittest.TestCase):
         for kept in ('label: "Date"', 'label: "Duration"', 'label: "Transcription Model"', 'label: "Transcription Time"'):
             self.assertIn(kept, info_panel)
 
+    def test_no_duplicate_gear_icons_on_dictionary_and_history_screens(self):
+        import json
+
+        content_view = (VOICEINK_DIR / "App" / "Navigation" / "ContentView.swift").read_text(encoding="utf-8")
+        self.assertIn('Image(systemName: "gearshape")', content_view)
+
+        dict_view = (
+            VOICEINK_DIR / "Features" / "Dictionary" / "Views" / "DictionarySettingsView.swift"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("gearshape", dict_view)
+        self.assertIn('"Dictionary & Auto-Learn"', dict_view)
+        self.assertIn('systemImage: "slider.horizontal.3"', dict_view)
+
+        history_view = (
+            VOICEINK_DIR / "Features" / "History" / "Views" / "HistoryView.swift"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("gearshape", history_view)
+        self.assertIn('HistoryCommandButton("History Settings", systemImage: "slider.horizontal.3")', history_view)
+
+        xcstrings = json.loads((VOICEINK_DIR / "Localizable.xcstrings").read_text(encoding="utf-8"))
+        strings = xcstrings.get("strings", {})
+        self.assertEqual(
+            strings["Dictionary & Auto-Learn"]["localizations"]["ja"]["stringUnit"]["value"],
+            "辞書・自動学習設定",
+        )
+        self.assertEqual(
+            strings["History Settings"]["localizations"]["ja"]["stringUnit"]["value"],
+            "履歴の設定",
+        )
+        self.assertEqual(
+            strings["Settings (⌘,)"]["localizations"]["ja"]["stringUnit"]["value"],
+            "アプリ設定 (⌘,)",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

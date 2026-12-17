@@ -88,12 +88,15 @@ struct DictionarySettingsView: View {
     }
 
     private var settingsButton: some View {
-        AppIconButton(
-            systemName: "gearshape.fill",
-            help: "Dictionary Settings"
+        AppActionButton(
+            "Dictionary & Auto-Learn",
+            systemImage: "slider.horizontal.3",
+            kind: .secondary
         ) {
             isSettingsPresented.toggle()
         }
+        .help("Dictionary & Auto-Learn Settings")
+        .accessibilityLabel("Dictionary & Auto-Learn Settings")
     }
 
     private var sectionSelector: some View {

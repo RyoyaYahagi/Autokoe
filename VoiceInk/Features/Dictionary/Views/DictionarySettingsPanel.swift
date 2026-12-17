@@ -212,7 +212,7 @@ struct DictionarySettingsPanel: View {
 
     private var panelHeader: some View {
         HStack(spacing: 12) {
-            Text("Dictionary Settings")
+            Text("Dictionary & Auto-Learn")
                 .font(.headline)
                 .fontWeight(.semibold)
 
