@@ -1,57 +1,77 @@
 import Foundation
 
-/// Only a real, identified foreground application may supply a scope.
-struct AutoLearnInputScope: Codable, Hashable, Sendable {
-    let bundleID: String
-    let name: String
-
-    init?(bundleID: String?, name: String?) {
-        guard let value = bundleID?.lowercased(), value.utf8.count <= 240,
-            value.contains("."), !value.hasPrefix("."), !value.hasSuffix("."),
-            value.utf8.allSatisfy({ b in (97...122).contains(b) || (48...57).contains(b) || b == 45 || b == 46 }),
-            value != "com.apple.securityagent" else { return nil }
-        self.bundleID = value
-        let label = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        self.name = label.isEmpty ? value : String(label.prefix(100))
-    }
-}
-
 @MainActor
-final class AutoLearnScopedRuleStore {
-    static let shared = AutoLearnScopedRuleStore()
+final class AutoLearnApprovedRuleStore {
+    static let shared = AutoLearnApprovedRuleStore()
 
     struct Rule: Codable, Equatable, Identifiable, Sendable {
         let id: UUID
-        let scope: AutoLearnInputScope
         let source: String
         let destination: String
     }
 
-    private struct Edit: Codable {
+    private struct Edit: Codable, Equatable {
         let before: Rule?
         let after: Rule
     }
+
     private struct State: Codable {
         var rules: [Rule] = []
         var edits: [Edit] = []
     }
+
+    private struct LegacyScope: Decodable {
+        let bundleID: String
+        let name: String
+    }
+
+    private struct StoredRule: Decodable {
+        let id: UUID
+        let scope: LegacyScope?
+        let source: String
+        let destination: String
+
+        var globalRule: Rule {
+            Rule(id: id, source: source, destination: destination)
+        }
+    }
+
+    private struct StoredEdit: Decodable {
+        let before: StoredRule?
+        let after: StoredRule
+    }
+
+    private struct StoredState: Decodable {
+        let rules: [StoredRule]
+        let edits: [StoredEdit]
+    }
+
     enum StoreError: LocalizedError {
         case incompatibleData, invalidRule
         var errorDescription: String? {
             switch self {
             case .incompatibleData: return "保存した学習ルールを確認できません。従来の辞書と元の文は変更していません。"
-            case .invalidRule: return "この訂正はこのアプリの置換ルールとして登録できません。"
+            case .invalidRule: return "この訂正は学習置換ルールとして登録できません。"
             }
         }
     }
+
     private let url: URL
+    private let legacyScopedURL: URL?
     private let fileManager: FileManager
     private var cache: State?
     private static let maximumRules = 300
     private static let maximumEdits = 50
 
-    init(fileURL: URL? = nil, fileManager: FileManager = .default) {
-        self.url = fileURL ?? AppDirectories.data.appendingPathComponent("auto-learn-scoped-rules-v1.json")
+    init(fileURL: URL? = nil, legacyScopedFileURL: URL? = nil, fileManager: FileManager = .default) {
+        self.url = fileURL ?? AppDirectories.data.appendingPathComponent("auto-learn-approved-rules-v1.json")
+        if let legacyScopedFileURL {
+            self.legacyScopedURL = legacyScopedFileURL
+        } else if fileURL == nil {
+            self.legacyScopedURL = AppDirectories.data.appendingPathComponent("auto-learn-scoped-rules-v1.json")
+        } else {
+            self.legacyScopedURL = nil
+        }
         self.fileManager = fileManager
     }
 
@@ -60,18 +80,18 @@ final class AutoLearnScopedRuleStore {
 
     /// No effect until an identified proposal is explicitly approved.
     @discardableResult
-    func approve(scope: AutoLearnInputScope, source: String, destination: String) throws -> Bool {
+    func approve(source: String, destination: String) throws -> Bool {
         let source = Self.term(source)
         let destination = Self.term(destination)
-        guard Self.valid(scope), Self.validTerms(source: source, destination: destination)
+        guard Self.validTerms(source: source, destination: destination)
         else { throw StoreError.invalidRule }
         var state = try load()
         let oldIndex = state.rules.firstIndex {
-            $0.scope.bundleID == scope.bundleID && Self.key($0.source) == Self.key(source)
+            Self.key($0.source) == Self.key(source)
         }
         let previous = oldIndex.map { state.rules[$0] }
         if previous?.destination == destination { return false }
-        let approved = Rule(id: UUID(), scope: scope, source: source, destination: destination)
+        let approved = Rule(id: UUID(), source: source, destination: destination)
         if let oldIndex { state.rules[oldIndex] = approved }
         else {
             guard state.rules.count < Self.maximumRules else { throw StoreError.invalidRule }
@@ -99,9 +119,8 @@ final class AutoLearnScopedRuleStore {
     }
 
     /// Longest-first matching against the *original* text; never cascade into a second rule.
-    func applying(to original: String, bundleID: String?) throws -> String {
-        guard let identity = AutoLearnInputScope(bundleID: bundleID, name: nil) else { return original }
-        let rules = try load().rules.filter { $0.scope.bundleID == identity.bundleID }
+    func applying(to original: String, excludingSourceKeys: Set<String> = []) throws -> String {
+        let rules = try load().rules.filter { !excludingSourceKeys.contains(Self.key($0.source)) }
         guard !rules.isEmpty else { return original }
         let source = original.precomposedStringWithCanonicalMapping
         let ordered = rules.sorted {
@@ -133,27 +152,102 @@ final class AutoLearnScopedRuleStore {
 
     private func load() throws -> State {
         if let cache { return cache }
-        guard fileManager.fileExists(atPath: url.path) else {
+        let sourceURL: URL
+        let fromLegacyFile: Bool
+        if fileManager.fileExists(atPath: url.path) {
+            sourceURL = url
+            fromLegacyFile = false
+        } else if let legacyScopedURL, fileManager.fileExists(atPath: legacyScopedURL.path) {
+            sourceURL = legacyScopedURL
+            fromLegacyFile = true
+        } else {
             let state = State()
             cache = state
             return state
         }
-        let attrs = try fileManager.attributesOfItem(atPath: url.path)
+
+        let attrs = try fileManager.attributesOfItem(atPath: sourceURL.path)
         guard ((attrs[.size] as? NSNumber)?.intValue ?? Int.max) <= 1_048_576
         else { throw StoreError.incompatibleData }
-        let stored = try JSONDecoder().decode(State.self, from: Data(contentsOf: url))
-        let identifiers = stored.rules.map { $0.scope.bundleID + "\u{0}" + Self.key($0.source) }
+        let stored: StoredState
+        do {
+            stored = try JSONDecoder().decode(StoredState.self, from: Data(contentsOf: sourceURL))
+        } catch {
+            throw StoreError.incompatibleData
+        }
+
         guard stored.rules.count <= Self.maximumRules, stored.edits.count <= Self.maximumEdits,
-            Set(identifiers).count == identifiers.count,
-            stored.rules.allSatisfy(Self.valid),
+            stored.rules.allSatisfy({ Self.validTerms(source: $0.source, destination: $0.destination) }),
             stored.edits.allSatisfy({ edit in
-                Self.valid(edit.after) && (edit.before.map {
-                    Self.valid($0) && $0.scope.bundleID == edit.after.scope.bundleID
-                        && Self.key($0.source) == Self.key(edit.after.source)
-                } ?? true)
+                Self.validTerms(source: edit.after.source, destination: edit.after.destination)
+                    && (edit.before.map {
+                        Self.validTerms(source: $0.source, destination: $0.destination)
+                            && Self.key($0.source) == Self.key(edit.after.source)
+                    } ?? true)
             }) else { throw StoreError.incompatibleData }
-        cache = stored
-        return stored
+
+        let hasLegacyScope = fromLegacyFile
+            || stored.rules.contains(where: { $0.scope != nil })
+            || stored.edits.contains(where: { $0.after.scope != nil || $0.before?.scope != nil })
+
+        if !hasLegacyScope {
+            let rules = stored.rules.map(\.globalRule)
+            let identifiers = rules.map { Self.key($0.source) }
+            guard Set(identifiers).count == identifiers.count else { throw StoreError.incompatibleData }
+            let edits = stored.edits.map { Edit(before: $0.before?.globalRule, after: $0.after.globalRule) }
+            let state = State(rules: rules, edits: edits)
+            cache = state
+            return state
+        }
+
+        // Migrate legacy app-scoped rules safely into global rules without losing data or crashing on conflicts.
+        let migrated = Self.migrateLegacyState(stored)
+        try backUpBeforeMigration(sourceURL)
+        try save(migrated)
+        return migrated
+    }
+
+    private static func migrateLegacyState(_ stored: StoredState) -> State {
+        // Rank rules by most recent edit appearance so conflicting cross-app rules resolve deterministically.
+        var editRankByRuleID: [UUID: Int] = [:]
+        for (index, edit) in stored.edits.enumerated() {
+            editRankByRuleID[edit.after.id] = index
+        }
+
+        let orderedCandidates = stored.rules.enumerated().sorted { lhs, rhs in
+            let leftRank = editRankByRuleID[lhs.element.id] ?? -1
+            let rightRank = editRankByRuleID[rhs.element.id] ?? -1
+            if leftRank != rightRank { return leftRank > rightRank }
+            return lhs.offset < rhs.offset
+        }.map(\.element.globalRule)
+
+        var migratedRules: [Rule] = []
+        var seenSources = Set<String>()
+        for candidate in orderedCandidates {
+            let sourceKey = Self.key(candidate.source)
+            guard !seenSources.contains(sourceKey) else { continue }
+            let trial = migratedRules + [candidate]
+            guard !Self.makesCycle(candidate, in: trial) else { continue }
+            migratedRules.append(candidate)
+            seenSources.insert(sourceKey)
+        }
+
+        let activeByID = Dictionary(uniqueKeysWithValues: migratedRules.map { ($0.id, $0) })
+        let migratedEdits: [Edit] = stored.edits.compactMap { edit in
+            let after = edit.after.globalRule
+            guard activeByID[after.id] == after else { return nil }
+            let before = edit.before?.globalRule
+            return Edit(before: before, after: after)
+        }.suffix(Self.maximumEdits)
+
+        return State(rules: migratedRules, edits: Array(migratedEdits))
+    }
+
+    private func backUpBeforeMigration(_ sourceURL: URL) throws {
+        guard fileManager.fileExists(atPath: sourceURL.path) else { return }
+        let backup = sourceURL.appendingPathExtension("pre-global-scope.backup")
+        guard !fileManager.fileExists(atPath: backup.path) else { return }
+        try fileManager.copyItem(at: sourceURL, to: backup)
     }
 
     private func save(_ state: State) throws {
@@ -164,12 +258,6 @@ final class AutoLearnScopedRuleStore {
         cache = state
     }
 
-    private static func valid(_ rule: Rule) -> Bool {
-        valid(rule.scope) && validTerms(source: rule.source, destination: rule.destination)
-    }
-    private static func valid(_ scope: AutoLearnInputScope) -> Bool {
-        AutoLearnInputScope(bundleID: scope.bundleID, name: scope.name) == scope
-    }
     private static func validTerms(source: String, destination: String) -> Bool {
         source == term(source) && destination == term(destination)
             && !source.isEmpty && !destination.isEmpty && key(source) != key(destination)
@@ -178,9 +266,9 @@ final class AutoLearnScopedRuleStore {
                 s.utf8.count <= 256 && !s.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
             }
     }
+
     private static func makesCycle(_ rule: Rule, in rules: [Rule]) -> Bool {
-        let scoped = rules.filter { $0.scope.bundleID == rule.scope.bundleID }
-        let next = Dictionary(uniqueKeysWithValues: scoped.map { (key($0.source), key($0.destination)) })
+        let next = Dictionary(uniqueKeysWithValues: rules.map { (key($0.source), key($0.destination)) })
         var current = key(rule.source)
         var seen = Set<String>()
         while let dest = next[current] {
@@ -189,6 +277,7 @@ final class AutoLearnScopedRuleStore {
         }
         return false
     }
+
     private static func term(_ s: String) -> String {
         s.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
     }

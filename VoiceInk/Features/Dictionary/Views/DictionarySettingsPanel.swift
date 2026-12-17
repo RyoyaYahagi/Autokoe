@@ -170,7 +170,7 @@ struct DictionarySettingsPanel: View {
         } label: {
             HStack(spacing: 4) {
                 Text("Suggest after")
-                InfoTip("入力先と「元の語→訂正後の語」の組ごとに、別々の録音での観測を数えます。")
+                InfoTip("「元の語→訂正後の語」の組ごとに、別々の録音での観測を数えます。")
             }
         }
     }

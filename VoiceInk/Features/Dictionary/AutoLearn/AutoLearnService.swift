@@ -172,13 +172,13 @@ actor AutoLearnService {
         await refreshSuggestionPanel()
     }
 
-    func approveInInputApp(_ suggestion: AutoLearnSuggestion) async throws -> Bool {
+    func approveSuggestion(_ suggestion: AutoLearnSuggestion) async throws -> Bool {
         guard isPrepared, isEnabled,
             let current = try await reviewProposalStore.matching(suggestion),
-            current.isValid, let app = current.inputScope,
-            current.originals.count == 1, let source = current.originals.first?.text,
-            isEnabled else { return false }
-        _ = try await AutoLearnScopedRuleStore.shared.approve(scope: app, source: source,
+            current.isValid,
+            current.originals.count == 1, let source = current.originals.first?.text
+        else { return false }
+        _ = try await AutoLearnApprovedRuleStore.shared.approve(source: source,
             destination: current.replacementText)
         try await reviewProposalStore.removeApprovedSuggestion(current)
         await refreshSuggestionPanel()
@@ -468,9 +468,7 @@ actor AutoLearnService {
         guard !candidates.isEmpty else { return }
 
         do {
-            let scope = identity?.allowsInputAppRule == true
-                ? AutoLearnInputScope(bundleID: identity?.appID, name: identity?.appName) : nil
-            let insertedCount = try await pendingQueue.enqueue(candidates, observationID: observationID, inputScope: scope)
+            let insertedCount = try await pendingQueue.enqueue(candidates, observationID: observationID)
             if insertedCount > 0 {
                 await recordCandidatesQueuedIfNeeded(count: insertedCount, app: identity)
                 notifyReviewStateChanged()

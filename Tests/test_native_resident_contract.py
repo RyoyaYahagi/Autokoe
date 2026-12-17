@@ -20,26 +20,25 @@ class NativeResidentUIContractTests(unittest.TestCase):
         self.assertNotIn("isRecorderPanelVisible = false", phase)
         self.assertIn("engine.recordingState == .recording else { return }", source)
 
-    def test_scoped_replacement_never_uses_global_event_queue(self):
-        source = self.source("CursorPaster.swift")
-        begin = source.index("if let scopedProcessID {", source.index("private static func pasteFromClipboard"))
-        end = source.index("let eventDelay =", begin)
-        dispatch = source[begin:end]
-        self.assertIn("frontmostApplication?.processIdentifier == scopedProcessID", dispatch)
-        self.assertIn("!IsSecureEventInputEnabled()", dispatch)
-        self.assertIn("pasteboardStillOwnedByPasteSession", dispatch)
-        self.assertIn("vDown.postToPid(scopedProcessID)", dispatch)
-        self.assertIn("vUp.postToPid(scopedProcessID)", dispatch)
-        self.assertNotIn("cghidEventTap", dispatch)
-        self.assertIn("method == .standard && shouldRestoreClipboard && !sendKey.isEnabled", source)
+    def test_secure_input_guard_kept_and_target_scoping_removed(self):
+        paster = self.source("CursorPaster.swift")
+        self.assertIn("!IsSecureEventInputEnabled()", paster)
+        self.assertNotIn("AutoLearnScopedRuleStore", paster)
+        self.assertNotIn("scopedProcessID", paster)
+        self.assertNotIn("allowsInputAppRule", paster)
+        replacement = self.source("WordReplacementService.swift")
+        self.assertIn("AutoLearnApprovedRuleStore.shared.applying", replacement)
+        self.assertIn("excludingSourceKeys: manualSourceKeys", replacement)
 
     def test_explicit_review_actions_and_real_windows(self):
         source = self.source("AutoLearnReviewWindow.swift")
-        for tag in ("今回だけ", "このアプリだけ登録", "直前の登録を元に戻す"):
+        for tag in ("今回だけ", "辞書に登録", "候補に出さない", "直前の登録を元に戻す"):
             self.assertIn(tag, source)
+        for removed in ("このアプリだけ登録", "承認済みのアプリ別置換を使う", "登録済みのアプリ別置換", "入力先を確認できません"):
+            self.assertNotIn(removed, source)
         self.assertIn("keepThisEditOnly", source)
-        self.assertIn("approveInInputApp", source)
-        self.assertNotIn("applySuggestion(", source)
+        self.assertIn("approveSuggestion", source)
+        self.assertNotIn("approveInInputApp", source)
         self.assertIn("AutoLearnSuggestionController(presentsPanel: false)",
                       self.source("AutoLearnSuggestionController.swift"))
         menubar = self.source("MenuBarView.swift")

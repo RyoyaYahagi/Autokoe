@@ -7,13 +7,11 @@ struct AutoLearnAppIdentity: Sendable, Equatable {
     let appName: String
     /// CFBundleShortVersionString of the target app, when available.
     let appVersion: String?
-    let allowsInputAppRule: Bool
 
-    init(appID: String, appName: String, appVersion: String? = nil, allowsInputAppRule: Bool = false) {
+    init(appID: String, appName: String, appVersion: String? = nil) {
         self.appID = appID
         self.appName = appName
         self.appVersion = appVersion
-        self.allowsInputAppRule = allowsInputAppRule
     }
 
     static let unknown = AutoLearnAppIdentity(appID: "unknown", appName: "不明なアプリ")

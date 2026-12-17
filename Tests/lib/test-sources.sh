@@ -7,7 +7,7 @@ AUTO_LEARN_CORE_SOURCES=(
     "$ROOT/VoiceInk/Features/Dictionary/Workflows/WordReplacementVariants.swift"
     "$ROOT/VoiceInk/Features/Dictionary/AutoLearn/AutoLearnLocalReviewer.swift"
     "$ROOT/VoiceInk/Features/Dictionary/AutoLearn/AutoLearnReviewEligibility.swift"
-    "$ROOT/VoiceInk/Features/Dictionary/AutoLearn/AutoLearnScopedRuleStore.swift"
+    "$ROOT/VoiceInk/Features/Dictionary/AutoLearn/AutoLearnApprovedRuleStore.swift"
     "$ROOT/VoiceInk/Features/Dictionary/AutoLearn/AutoLearnTypes.swift"
     "$ROOT/VoiceInk/Features/Dictionary/AutoLearn/CorrectionDiffEngine.swift"
 )

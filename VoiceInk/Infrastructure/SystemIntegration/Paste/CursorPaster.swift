@@ -110,21 +110,6 @@ class CursorPaster {
         }
         let shouldRestoreClipboard = pasteboard != nil
             && UserDefaults.standard.bool(forKey: "restoreClipboardAfterPaste")
-        // App-scoped changes use the stock clipboard flow and its existing consent.
-        // Remote/direct typing and immediate send do not have the same target guarantee.
-        let allowsInputAppRule = method == .standard && shouldRestoreClipboard && !sendKey.isEnabled
-            && !IsSecureEventInputEnabled()
-        var scopedProcessID: pid_t?
-        if allowsInputAppRule && AutoLearnSettings.appliesScopedRules,
-            let target = NSWorkspace.shared.frontmostApplication,
-            target.processIdentifier == initialProcessID,
-            let changed = try? AutoLearnScopedRuleStore.shared.applying(to: textToDeliver,
-                bundleID: target.bundleIdentifier),
-            changed != textToDeliver
-        {
-            textToDeliver = changed
-            scopedProcessID = target.processIdentifier
-        }
         let savedContents: ClipboardSnapshot
         if let pasteboard {
             savedContents = clipboardRestoreTracker.resolveSnapshotForNextPaste(
@@ -169,24 +154,13 @@ class CursorPaster {
         }
 
         let application = NSWorkspace.shared.frontmostApplication
-        if let scopedProcessID, let pasteboard,
-            application?.processIdentifier != scopedProcessID
-                || !pasteboardStillOwnedByPasteSession(pasteboard, expectedText: textToDeliver, sessionID: sessionID)
-        {
-            // Do not type a scoped replacement into a different application or
-            // overwrite anything copied by the user. History retains the unscoped text.
-            scheduleClipboardRestore(savedContents, expectedText: textToDeliver, sessionID: sessionID, on: pasteboard)
-            logger.notice("Scoped learning paste skipped: destination or clipboard changed")
-            return PasteOutcome(result: .commandNotPosted, autoLearnGeneration: nil)
-        }
         let appIdentifier = application?.bundleIdentifier ?? "unknown"
         let appName = application?.localizedName ?? appIdentifier
         let appVersion = application?.bundleURL
             .flatMap { Bundle(url: $0)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String }
         let focusDiagnostics = PasteFocusDiagnostics(sessionID: sessionID)
         focusDiagnostics.captureAroundPaste(processID: application?.processIdentifier, appIdentifier: appIdentifier)
-        let pasteResult = await deliverText(textToDeliver, method: method, sendKey: sendKey,
-            sessionID: sessionID, scopedProcessID: scopedProcessID)
+        let pasteResult = await deliverText(textToDeliver, method: method, sendKey: sendKey, sessionID: sessionID)
         focusDiagnostics.captureAfterPaste(
             commandPosted: pasteResult.didPostPasteCommand,
             commandProcessID: application?.processIdentifier
@@ -199,11 +173,9 @@ class CursorPaster {
             autoLearnGeneration = await AutoLearnService.shared.pasteDidFinish(
                 text: textToDeliver,
                 processID: application?.processIdentifier,
-                app: AutoLearnAppIdentity(appID: appIdentifier, appName: appName, appVersion: appVersion,
-                    allowsInputAppRule: allowsInputAppRule && !IsSecureEventInputEnabled()
-                        && application?.processIdentifier == initialProcessID),
+                app: AutoLearnAppIdentity(appID: appIdentifier, appName: appName, appVersion: appVersion),
                 commandPosted: pasteResult.didPostPasteCommand,
-                shouldObserve: !sendKey.isEnabled
+                shouldObserve: !sendKey.isEnabled && !IsSecureEventInputEnabled()
             )
         } else {
             autoLearnGeneration = nil
@@ -233,15 +205,13 @@ class CursorPaster {
 
     @MainActor
     private static func deliverText(
-        _ text: String, method: PasteMethod, sendKey: FinishAndSendKey, sessionID: String,
-        scopedProcessID: pid_t?
+        _ text: String, method: PasteMethod, sendKey: FinishAndSendKey, sessionID: String
     ) async -> PasteResult {
         switch method {
         case .appleScript:
             return pasteUsingAppleScript(sessionID: sessionID) ? .commandPosted : .commandNotPosted
         case .standard:
-            return await pasteFromClipboard(sessionID: sessionID,
-                scopedProcessID: scopedProcessID, expectedText: text)
+            return await pasteFromClipboard(sessionID: sessionID)
         case .remoteTyping:
             switch await RemoteTextTyper.type(text, sendKey: sendKey) {
             case .posted:
@@ -389,9 +359,7 @@ class CursorPaster {
 
     // Posts Cmd+V via CGEvent without modifying the active input source.
     @MainActor
-    private static func pasteFromClipboard(
-        sessionID: String, scopedProcessID: pid_t?, expectedText: String
-    ) async -> PasteResult {
+    private static func pasteFromClipboard(sessionID: String) async -> PasteResult {
         guard AXIsProcessTrusted() else {
             logger.error("Accessibility permission is required to paste with simulated key events id=\(sessionID, privacy: .public)")
             return .commandNotPosted
@@ -412,19 +380,6 @@ class CursorPaster {
         vDown.flags = .maskCommand
         vUp.flags = .maskCommand
         cmdUp.flags = []
-
-        if let scopedProcessID {
-            // Re-check on the main thread immediately before enqueueing events,
-            // then address only the verified process, never the global paste route.
-            guard !IsSecureEventInputEnabled(),
-                NSWorkspace.shared.frontmostApplication?.processIdentifier == scopedProcessID,
-                pasteboardStillOwnedByPasteSession(NSPasteboard.general,
-                    expectedText: expectedText, sessionID: sessionID)
-            else { return .commandNotPosted }
-            vDown.postToPid(scopedProcessID)
-            vUp.postToPid(scopedProcessID)
-            return .commandPosted
-        }
 
         let eventDelay = pasteShortcutEventDelay
         return await withCheckedContinuation { continuation in

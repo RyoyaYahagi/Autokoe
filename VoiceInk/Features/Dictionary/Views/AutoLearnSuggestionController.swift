@@ -58,7 +58,7 @@ final class AutoLearnSuggestionController: ObservableObject {
         Task {
             do {
                 if approve {
-                    _ = try await service.approveInInputApp(suggestion)
+                    _ = try await service.approveSuggestion(suggestion)
                 } else {
                     try await service.dismissSuggestion(suggestion)
                 }
