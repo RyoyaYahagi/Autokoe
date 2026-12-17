@@ -12,6 +12,8 @@ final class ScreenContextCaptureService: @unchecked Sendable {
     private let logger = Logger(subsystem: "com.ryoyayahagi.autokoe", category: "ScreenContext")
     private let axBudgetSeconds: TimeInterval = 0.15
     private let ocrTimeoutNanoseconds: UInt64 = 400_000_000
+    private let ocrQueue = DispatchQueue(label: "com.ryoyayahagi.autokoe.screen-context.ocr", qos: .utility)
+    private let ocrInFlight = OSAllocatedUnfairLock(initialState: false)
 
     private init() {}
 
@@ -177,22 +179,63 @@ final class ScreenContextCaptureService: @unchecked Sendable {
 
     private func recognizeText(in image: CGImage) async -> String? {
         guard !Task.isCancelled else { return nil }
-        return await Task.detached(priority: .utility) {
-            guard !Task.isCancelled else { return nil }
-            let request = VNRecognizeTextRequest()
-            request.recognitionLanguages = ["ja-JP", "en-US"]
-            request.recognitionLevel = .fast
-            request.usesLanguageCorrection = false
+        guard ScreenContextOCRPolicy.isValidImageSize(width: image.width, height: image.height) else {
+            return nil
+        }
+        let acquired = ocrInFlight.withLock { inFlight -> Bool in
+            guard !inFlight else { return false }
+            inFlight = true
+            return true
+        }
+        guard acquired else {
+            logger.debug("Screen context OCR skipped: previous OCR request still in flight")
+            return nil
+        }
 
-            let handler = VNImageRequestHandler(cgImage: image, options: [:])
-            do {
-                try handler.perform([request])
-            } catch {
-                return nil
+        return await withCheckedContinuation { continuation in
+            ocrQueue.async { [self] in
+                defer {
+                    ocrInFlight.withLock { $0 = false }
+                }
+                let text = autoreleasepool { () -> String? in
+                    let request = VNRecognizeTextRequest()
+                    // `.fast` does not support Japanese (`ja-JP`) on macOS and hits a known
+                    // TextRecognition EXC_BREAKPOINT (`__SwiftNativeNSArrayWithContiguousStorage._objectAt`)
+                    // crash on macOS 15.7/26.x. Use `.accurate` and filter against supported languages.
+                    request.recognitionLevel = .accurate
+                    request.usesLanguageCorrection = false
+                    if let supported = try? request.supportedRecognitionLanguages(),
+                       let languages = ScreenContextOCRPolicy.resolveLanguages(supported: supported)
+                    {
+                        request.recognitionLanguages = languages
+                    }
+
+                    let handler = VNImageRequestHandler(cgImage: image, options: [:])
+                    do {
+                        try handler.perform([request])
+                    } catch {
+                        return nil
+                    }
+
+                    // Copy bridged NSArray results into a local Swift Array before iterating.
+                    let observations = Array(request.results ?? [])
+                    guard !observations.isEmpty else { return nil }
+
+                    var lines: [String] = []
+                    lines.reserveCapacity(observations.count)
+                    for observation in observations {
+                        let candidates = observation.topCandidates(1)
+                        guard !candidates.isEmpty, let candidate = candidates.first else { continue }
+                        let line = candidate.string
+                        if !line.isEmpty {
+                            lines.append(line)
+                        }
+                    }
+                    guard !lines.isEmpty else { return nil }
+                    return String(lines.joined(separator: "\n").prefix(800))
+                }
+                continuation.resume(returning: text)
             }
-            let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-            guard !lines.isEmpty else { return nil }
-            return String(lines.joined(separator: "\n").prefix(800))
-        }.value
+        }
     }
 }

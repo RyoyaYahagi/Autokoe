@@ -30,8 +30,27 @@ class ScreenContextLatencyAndDoublePasteContractTests(unittest.TestCase):
         source = CAPTURE_FILE.read_text(encoding="utf-8")
         self.assertNotIn("withTaskGroup", source)
         self.assertIn("ScreenContextAsyncTimeout.run", source)
-        self.assertIn("Task.detached(priority: .utility)", source)
+        self.assertIn('label: "com.ryoyayahagi.autokoe.screen-context.ocr"', source)
+        self.assertIn("ocrInFlight", source)
+        self.assertIn("request.recognitionLevel = .accurate", source)
+        self.assertNotIn("recognitionLevel = .fast", source)
+        self.assertIn("supportedRecognitionLanguages()", source)
+        self.assertIn("ScreenContextOCRPolicy.resolveLanguages", source)
+        self.assertIn("Array(request.results ?? [])", source)
+        self.assertIn("guard !candidates.isEmpty, let candidate = candidates.first", source)
         self.assertIn("guard !Task.isCancelled else { return nil }", source)
+
+    def test_mac_subscript_and_force_unwrap_crash_guards(self) -> None:
+        notification = (REPO_ROOT / "VoiceInk/App/Notifications/NotificationManager.swift").read_text(encoding="utf-8")
+        self.assertNotIn("NSScreen.screens[0]", notification)
+        self.assertIn("NSScreen.screens.first", notification)
+
+        audio = (REPO_ROOT / "VoiceInk/Infrastructure/Audio/AudioFileProcessor.swift").read_text(encoding="utf-8")
+        self.assertNotIn("int16Buffer.baseAddress!", audio)
+        self.assertNotIn("buffer.int16ChannelData![0]", audio)
+
+        app = (REPO_ROOT / "VoiceInk/App/VoiceInk.swift").read_text(encoding="utf-8")
+        self.assertNotIn('NSImage(named: "menuBarIcon")!', app)
 
     def test_pipeline_runs_screen_context_corrector_off_main_actor(self) -> None:
         source = PIPELINE_FILE.read_text(encoding="utf-8")

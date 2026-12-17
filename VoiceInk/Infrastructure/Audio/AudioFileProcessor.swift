@@ -243,6 +243,9 @@ class AudioProcessor {
 
         let channelCount = Int(buffer.format.channelCount)
         let frameLength = Int(buffer.frameLength)
+        guard channelCount > 0, frameLength > 0 else {
+            return []
+        }
         var samples = Array(repeating: Float(0), count: frameLength)
 
         if channelCount == 1 {
@@ -289,9 +292,13 @@ class AudioProcessor {
         let int16Samples = samples.map { max(-1.0, min(1.0, $0)) * Float(Int16.max) }.map { Int16($0) }
 
         // Copy samples to buffer
+        guard let int16ChannelData = buffer.int16ChannelData else {
+            throw AudioProcessingError.conversionFailed
+        }
         int16Samples.withUnsafeBufferPointer { int16Buffer in
-            let int16Pointer = int16Buffer.baseAddress!
-            buffer.int16ChannelData![0].update(from: int16Pointer, count: int16Samples.count)
+            if let int16Pointer = int16Buffer.baseAddress, !int16Samples.isEmpty {
+                int16ChannelData[0].update(from: int16Pointer, count: int16Samples.count)
+            }
         }
         buffer.frameLength = AVAudioFrameCount(samples.count)
 

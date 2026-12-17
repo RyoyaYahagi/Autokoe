@@ -293,11 +293,16 @@ struct VoiceInkApp: App {
             .environmentObject(recordingShortcutManager)
         } label: {
             let image: NSImage = {
-                let ratio = $0.size.height / $0.size.width
-                $0.size.height = 22
-                $0.size.width = 22 / ratio
-                return $0
-            }(NSImage(named: "menuBarIcon")!)
+                let icon = NSImage(named: "menuBarIcon")
+                    ?? NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Autokoe")
+                    ?? NSImage(size: NSSize(width: 22, height: 22))
+                if icon.size.width > 0, icon.size.height > 0 {
+                    let ratio = icon.size.height / icon.size.width
+                    icon.size.height = 22
+                    icon.size.width = 22 / ratio
+                }
+                return icon
+            }()
 
             MenuBarAutokoeIcon(engine: engine, image: image)
                 .background(MainWindowRequestBridge(menuBarManager: menuBarManager))

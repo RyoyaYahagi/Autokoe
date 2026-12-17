@@ -143,7 +143,7 @@ struct ScreenContextCorrector: Sendable {
     }
 
     private func normalizedReading(for surface: String, latinHint: String?) -> String? {
-        let raw = (latinHint?.isEmpty == false ? latinHint! : surface)
+        let raw = latinHint.flatMap { $0.isEmpty ? nil : $0 } ?? surface
         let stripped = raw.applyingTransform(.stripDiacritics, reverse: false) ?? raw
         let filtered = String(stripped.lowercased().unicodeScalars.filter {
             (0x61...0x7A).contains($0.value) || (0x30...0x39).contains($0.value)

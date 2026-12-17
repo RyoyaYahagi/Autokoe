@@ -162,5 +162,27 @@ struct ScreenContextTestsMain {
         }
         require(completedResult == "ok", "fast operation must return its value before timeout")
         print("PASS ScreenContextAsyncTimeout non-blocking return (<0.5s on 2s hang)")
+
+        // 7. OCR policy filters supported languages safely and rejects zero-sized images
+        require(
+            ScreenContextOCRPolicy.resolveLanguages(supported: ["en-US", "ja-JP", "fr-FR"]) == ["ja-JP", "en-US"],
+            "preferred order must be preserved when both ja-JP and en-US are supported"
+        )
+        require(
+            ScreenContextOCRPolicy.resolveLanguages(supported: ["en-US", "fr-FR"]) == ["en-US"],
+            "unsupported ja-JP must be filtered out instead of passed to Vision"
+        )
+        require(
+            ScreenContextOCRPolicy.resolveLanguages(supported: []) == nil,
+            "empty supported language list must return nil instead of empty array"
+        )
+        require(
+            ScreenContextOCRPolicy.resolveLanguages(supported: ["fr-FR"]) == nil,
+            "disjoint supported language list must return nil"
+        )
+        require(!ScreenContextOCRPolicy.isValidImageSize(width: 0, height: 100), "zero-width image must be rejected")
+        require(!ScreenContextOCRPolicy.isValidImageSize(width: 100, height: 0), "zero-height image must be rejected")
+        require(ScreenContextOCRPolicy.isValidImageSize(width: 100, height: 80), "valid image dimensions must pass")
+        print("PASS ScreenContextOCRPolicy language filtering and image size guards")
     }
 }
