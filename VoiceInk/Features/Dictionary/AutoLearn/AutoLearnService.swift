@@ -145,7 +145,15 @@ actor AutoLearnService {
     ) async throws -> Int {
         guard let replacementStore else { return 0 }
         let counted = try await reviewProposalStore.countedSuggestions()
-        let eligible = try await replacementStore.unsavedSuggestions(counted + suggestions)
+        let unsaved = try await replacementStore.unsavedSuggestions(counted + suggestions)
+        let approvedSourceKeys: Set<String> = await MainActor.run {
+            let rules = (try? AutoLearnApprovedRuleStore.shared.list()) ?? []
+            return Set(rules.map { WordReplacementVariants.key(for: $0.source) })
+        }
+        let eligible = unsaved.filter { decision in
+            guard let source = decision.incorrectTextToReplace else { return false }
+            return !approvedSourceKeys.contains(WordReplacementVariants.key(for: source))
+        }
         try Task.checkCancellation()
         guard suggestionSettingsGeneration == settingsGeneration else {
             throw CancellationError()
@@ -181,6 +189,8 @@ actor AutoLearnService {
         _ = try await AutoLearnApprovedRuleStore.shared.approve(source: source,
             destination: current.replacementText)
         try await reviewProposalStore.removeApprovedSuggestion(current)
+        try await reviewProposalStore.removeCompetingSuggestions(
+            forOriginalKey: WordReplacementVariants.key(for: source))
         await refreshSuggestionPanel()
         return true
     }
@@ -197,6 +207,12 @@ actor AutoLearnService {
     func dismissSuggestion(_ suggestion: AutoLearnSuggestion) async throws {
         guard isPrepared, isEnabled else { return }
         try await reviewProposalStore.dismiss(suggestion)
+        await refreshSuggestionPanel()
+    }
+
+    func clearPendingSuggestions() async throws {
+        guard isPrepared, !isRepairingData else { return }
+        try await reviewProposalStore.clearPendingSuggestions()
         await refreshSuggestionPanel()
     }
 

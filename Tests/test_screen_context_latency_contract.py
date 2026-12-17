@@ -52,6 +52,10 @@ class ScreenContextLatencyAndDoublePasteContractTests(unittest.TestCase):
         app = (REPO_ROOT / "VoiceInk/App/VoiceInk.swift").read_text(encoding="utf-8")
         self.assertNotIn('NSImage(named: "menuBarIcon")!', app)
 
+        menu_bar_manager = (REPO_ROOT / "VoiceInk/App/MenuBar/MenuBarManager.swift").read_text(encoding="utf-8")
+        self.assertNotIn('NSImage(named: "menuBarIcon")!', menu_bar_manager)
+        self.assertIn("if icon.size.width > 0, icon.size.height > 0", menu_bar_manager)
+
     def test_pipeline_runs_screen_context_corrector_off_main_actor(self) -> None:
         source = PIPELINE_FILE.read_text(encoding="utf-8")
         self.assertRegex(

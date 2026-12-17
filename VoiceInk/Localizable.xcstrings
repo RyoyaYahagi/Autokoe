@@ -4567,6 +4567,17 @@
         }
       }
     },
+    "About & License": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアプリとライセンス"
+          }
+        }
+      }
+    },
     "Accessibility": {
       "localizations": {
         "de": {
@@ -10593,6 +10604,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "已配置"
+          }
+        }
+      }
+    },
+    "Configured Filler Words": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登録済みのフィラー語彙"
           }
         }
       }
@@ -19547,6 +19569,17 @@
         }
       }
     },
+    "Keep Autokoe in the menu bar and hide its Dock icon when all windows are closed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メニューバーには常に表示されます。オンにすると、ウィンドウを閉じている間はDockアイコンを隠します。"
+          }
+        }
+      }
+    },
     "Keep Clipboard Content": {
       "localizations": {
         "de": {
@@ -21044,6 +21077,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "本地存储"
+          }
+        }
+      }
+    },
+    "Local Transcription": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカル文字起こし"
           }
         }
       }
@@ -23035,6 +23079,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "无错误信息"
+          }
+        }
+      }
+    },
+    "No filler words configured. Add words or reset to defaults.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フィラー語彙が登録されていません。語彙を追加するか、デフォルトに戻してください。"
           }
         }
       }
@@ -25806,7 +25861,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "貼り付け中"
+            "value": "貼り付け"
           }
         },
         "zh-Hans": {
@@ -28763,6 +28818,17 @@
         }
       }
     },
+    "Reset to Defaults": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デフォルトに戻す"
+          }
+        }
+      }
+    },
     "Reset to default": {
       "localizations": {
         "de": {
@@ -29824,6 +29890,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "屏幕"
+          }
+        }
+      }
+    },
+    "Screen Context": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面コンテキスト"
           }
         }
       }
@@ -35774,6 +35851,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "用 Autokoe 把你的口述整理成整洁的邮件草稿。"
+          }
+        }
+      }
+    },
+    "Turning this off keeps your word list intact and leaves filler words in transcriptions.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフにしても登録した語彙は消えず、フィラーのみそのまま残ります。"
           }
         }
       }

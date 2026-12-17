@@ -1,7 +1,12 @@
 import Foundation
 final class FillerWordManager {
     static let shared = FillerWordManager()
+    var isEnabled = true
     var fillerWords = ["えーと", "あの", "um", "uh"]
+
+    func currentConfiguration() -> (isEnabled: Bool, words: [String]) {
+        (isEnabled, fillerWords)
+    }
 }
 @main struct TranscriptionOutputFilterTests {
     static func main() {
@@ -77,5 +82,35 @@ final class FillerWordManager {
             if !passed { failures += 1; print("Expected \(expected); got \(actual) for \(input)") }
         }
         if failures > 0 { exit(1) }
+
+        // Verify filler removal ON (default) vs OFF (via argument injection and shared toggle)
+        // while keeping non-speech marker stripping active when filler removal is OFF.
+        precondition(
+            TranscriptionOutputFilter.filter("えーと、明日の予定です。", isFillerRemovalEnabled: true) == "明日の予定です。",
+            "Expected filler removal when ON for えーと、"
+        )
+        precondition(
+            TranscriptionOutputFilter.filter("ま、いいか", isFillerRemovalEnabled: true) == "いいか",
+            "Expected filler removal when ON for ま、"
+        )
+
+        let offCases: [(String, String)] = [
+            ("えーと、明日の予定です。", "えーと、明日の予定です。"),
+            ("ま、いいか", "ま、いいか"),
+            ("[雑音] (咳) えーと、明日の予定です。 <noise>", "えーと、明日の予定です。"),
+            ("[雑音] ま、いいか (拍手)", "ま、いいか"),
+        ]
+        for (input, expected) in offCases {
+            let injected = TranscriptionOutputFilter.filter(input, isFillerRemovalEnabled: false)
+            precondition(injected == expected, "OFF (injected): expected \(expected), got \(injected) for \(input)")
+        }
+
+        FillerWordManager.shared.isEnabled = false
+        for (input, expected) in offCases {
+            let sharedOff = TranscriptionOutputFilter.filter(input)
+            precondition(sharedOff == expected, "OFF (shared): expected \(expected), got \(sharedOff) for \(input)")
+        }
+        FillerWordManager.shared.isEnabled = true
+        print("PASS filler removal ON/OFF toggle preserves fillers when OFF while still stripping non-speech markers")
     }
 }

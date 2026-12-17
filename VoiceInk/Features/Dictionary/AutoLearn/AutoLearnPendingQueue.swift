@@ -100,6 +100,8 @@ actor AutoLearnPendingQueue {
 
     // Keep the latest 500 archived corrections.
     private static let maximumArchivedCorrections = 500
+    // Cap active pending queue to prevent unbounded accumulation.
+    private static let maximumQueuedCorrections = 200
 
     private let fileManager: FileManager
     private let queueFileURL: URL
@@ -138,7 +140,9 @@ actor AutoLearnPendingQueue {
         try loadIfNeeded()
         let originalQueuedCorrections = queuedCorrections
 
-        var knownPairs = Set<String>()
+        var knownPairs = Set(queuedCorrections.map {
+            pairKey(originalText: $0.originalText, correctedText: $0.correctedText)
+        })
         var insertedCount = 0
         for candidate in candidates {
             let originalText = candidate.originalText.trimmingCharacters(
@@ -166,15 +170,24 @@ actor AutoLearnPendingQueue {
             insertedCount += 1
         }
 
-        if insertedCount > 0 {
+        var droppedCount = 0
+        while queuedCorrections.count > Self.maximumQueuedCorrections,
+            let oldestPendingIndex = queuedCorrections.firstIndex(where: { $0.reviewStatus == .pending }) {
+            queuedCorrections.remove(at: oldestPendingIndex)
+            droppedCount += 1
+        }
+
+        if insertedCount > 0 || droppedCount > 0 {
             do {
                 try save()
             } catch {
                 queuedCorrections = originalQueuedCorrections
                 throw error
             }
-            for correction in queuedCorrections.suffix(insertedCount) {
-                logger.notice("Auto Learn candidate saved candidateID=\(correction.candidateID.uuidString, privacy: .public) status=pending originalCharacters=\(correction.originalText.count, privacy: .public) correctedCharacters=\(correction.correctedText.count, privacy: .public)")
+            if insertedCount > 0 {
+                for correction in queuedCorrections.suffix(min(insertedCount, queuedCorrections.count)) {
+                    logger.notice("Auto Learn candidate saved candidateID=\(correction.candidateID.uuidString, privacy: .public) status=pending originalCharacters=\(correction.originalText.count, privacy: .public) correctedCharacters=\(correction.correctedText.count, privacy: .public)")
+                }
             }
         }
         return insertedCount

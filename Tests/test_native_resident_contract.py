@@ -32,15 +32,24 @@ class NativeResidentUIContractTests(unittest.TestCase):
 
     def test_explicit_review_actions_and_real_windows(self):
         source = self.source("AutoLearnReviewWindow.swift")
-        for tag in ("今回だけ", "辞書に登録", "候補に出さない", "直前の登録を元に戻す"):
+        for tag in ("今回だけ", "辞書に登録", "候補に出さない", "直前の登録を元に戻す", "候補をすべてクリア"):
             self.assertIn(tag, source)
         for removed in ("このアプリだけ登録", "承認済みのアプリ別置換を使う", "登録済みのアプリ別置換", "入力先を確認できません"):
             self.assertNotIn(removed, source)
         self.assertIn("keepThisEditOnly", source)
         self.assertIn("approveSuggestion", source)
         self.assertNotIn("approveInInputApp", source)
-        self.assertIn("AutoLearnSuggestionController(presentsPanel: false)",
-                      self.source("AutoLearnSuggestionController.swift"))
+        controller = self.source("AutoLearnSuggestionController.swift")
+        self.assertIn("AutoLearnSuggestionController(presentsPanel: true)", controller)
+        self.assertIn("override var canBecomeKey: Bool { false }", controller)
+        self.assertIn("panel.level = .floating", controller)
+        self.assertIn("dismissedToastSignatures", controller)
+        hide_start = controller.index("private func hidePanel()")
+        hide_end = controller.index("private func resizePanel()", hide_start)
+        self.assertNotIn("suggestions = []", controller[hide_start:hide_end])
+        content = self.source("AutoLearnSuggestionContent.swift")
+        for label in ("出さない", "今回だけ", "辞書に登録", "すべて見る"):
+            self.assertIn(label, content)
         menubar = self.source("MenuBarView.swift")
         self.assertIn("mainWindowNavigation.navigate(to: .history)", menubar)
         self.assertIn("mainWindowNavigation.navigate(to: .dictionary)", menubar)

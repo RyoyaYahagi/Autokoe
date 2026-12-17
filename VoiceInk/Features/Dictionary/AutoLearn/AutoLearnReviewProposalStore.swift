@@ -16,6 +16,64 @@ actor AutoLearnReviewProposalStore {
         var inputScope: LegacyInputScope? = nil
         // Legacy destination totals cannot say how many times this pair occurred.
         var pairObservations: Set<UUID>? = nil
+        var lastObservedAt: Date
+        var totalObservationCount: Int
+
+        var effectiveObservationCount: Int {
+            max(totalObservationCount, pairObservations?.count ?? 0)
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id
+            case candidateID
+            case text
+            case suggestionOrder
+            case originalContext
+            case correctedContext
+            case inputScope
+            case pairObservations
+            case lastObservedAt
+            case totalObservationCount
+        }
+
+        init(
+            id: UUID,
+            candidateID: UUID,
+            text: String,
+            suggestionOrder: Int?,
+            originalContext: String? = nil,
+            correctedContext: String? = nil,
+            inputScope: LegacyInputScope? = nil,
+            pairObservations: Set<UUID>? = nil,
+            lastObservedAt: Date = Date(),
+            totalObservationCount: Int? = nil
+        ) {
+            self.id = id
+            self.candidateID = candidateID
+            self.text = text
+            self.suggestionOrder = suggestionOrder
+            self.originalContext = originalContext
+            self.correctedContext = correctedContext
+            self.inputScope = inputScope
+            self.pairObservations = pairObservations
+            self.lastObservedAt = lastObservedAt
+            self.totalObservationCount = totalObservationCount ?? (pairObservations?.count ?? 0)
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try container.decode(UUID.self, forKey: .id)
+            candidateID = try container.decode(UUID.self, forKey: .candidateID)
+            text = try container.decode(String.self, forKey: .text)
+            suggestionOrder = try container.decodeIfPresent(Int.self, forKey: .suggestionOrder)
+            originalContext = try container.decodeIfPresent(String.self, forKey: .originalContext)
+            correctedContext = try container.decodeIfPresent(String.self, forKey: .correctedContext)
+            inputScope = try container.decodeIfPresent(LegacyInputScope.self, forKey: .inputScope)
+            pairObservations = try container.decodeIfPresent(Set<UUID>.self, forKey: .pairObservations)
+            lastObservedAt = try container.decodeIfPresent(Date.self, forKey: .lastObservedAt) ?? Date()
+            let decodedTotal = try container.decodeIfPresent(Int.self, forKey: .totalObservationCount)
+            totalObservationCount = max(decodedTotal ?? 0, pairObservations?.count ?? 0)
+        }
 
         func decision(replacementText: String) -> AutoLearnReviewDecision {
             AutoLearnReviewDecision(candidateID: candidateID, learningAction: .addReplacementOnly,
@@ -58,6 +116,11 @@ actor AutoLearnReviewProposalStore {
         let dismissedPairs: [String]
     }
 
+    private static let maximumTrackedPairObservations = 20
+    private static let unpromotedExpirationInterval: TimeInterval = 30 * 86_400
+    private static let maximumUnpromotedPairs = 200
+    private static let maximumPromotedSuggestions = 50
+
     private let fileManager: FileManager
     private let fileURL: URL
     private let dismissedPairsFileURL: URL
@@ -88,21 +151,31 @@ actor AutoLearnReviewProposalStore {
 
     func all() throws -> [AutoLearnSuggestion] {
         try loadIfNeeded()
-        var visible: [(order: Int, suggestion: AutoLearnSuggestion)] = []
+        var visible: [(lastObservedAt: Date, count: Int, order: Int, suggestion: AutoLearnSuggestion)] = []
         for correction in corrections {
             for original in correction.originals {
-                guard let order = original.suggestionOrder, let observations = original.pairObservations,
-                    !observations.isEmpty, AutoLearnReviewEligibility.accepts(source: original.text,
+                let count = original.effectiveObservationCount
+                guard let order = original.suggestionOrder, count > 0,
+                    AutoLearnReviewEligibility.accepts(source: original.text,
                         destination: correction.replacementText) else { continue }
                 let item = AutoLearnSuggestion.Original(id: original.id, text: original.text,
                     originalContext: original.originalContext, correctedContext: original.correctedContext)
                 let suggestion = AutoLearnSuggestion(replacementText: correction.replacementText,
-                    originals: [item], observationCount: observations.count)
-                visible.append((order, suggestion))
+                    originals: [item], observationCount: count)
+                visible.append((original.lastObservedAt, count, order, suggestion))
             }
         }
-        visible.sort {
-            $0.order == $1.order ? $0.suggestion.id < $1.suggestion.id : $0.order < $1.order
+        visible.sort { lhs, rhs in
+            if lhs.lastObservedAt != rhs.lastObservedAt {
+                return lhs.lastObservedAt > rhs.lastObservedAt
+            }
+            if lhs.count != rhs.count {
+                return lhs.count > rhs.count
+            }
+            if lhs.order != rhs.order {
+                return lhs.order > rhs.order
+            }
+            return lhs.suggestion.id < rhs.suggestion.id
         }
         return visible.map { $0.suggestion }
     }
@@ -155,7 +228,8 @@ actor AutoLearnReviewProposalStore {
         decisions: [AutoLearnReviewDecision] = [],
         candidates: [AutoLearnReviewCandidate] = [],
         minimumCorrections: Int,
-        eligibleDecisions: [AutoLearnReviewDecision]
+        eligibleDecisions: [AutoLearnReviewDecision],
+        now: Date = Date()
     ) throws -> Int {
         try loadIfNeeded()
         let threshold = AutoLearnSettings.clampedMinimumCorrections(minimumCorrections)
@@ -198,21 +272,33 @@ actor AutoLearnReviewProposalStore {
                 correction.originals.append(ObservedOriginal(id: UUID(), candidateID: candidate.candidateID,
                     text: source.trimmingCharacters(in: .whitespacesAndNewlines)
                         .precomposedStringWithCanonicalMapping,
-                    suggestionOrder: nil))
+                    suggestionOrder: nil,
+                    lastObservedAt: now,
+                    totalObservationCount: 0))
             }
             var pair = correction.originals[pairIndex]
             var observations = pair.pairObservations ?? []
             // A replay of one physical observation never increases the count.
             // Each source -> destination pair has independent evidence across recordings.
             let id = candidate.observationID ?? candidate.candidateID
-            if observations.count < 3 { observations.insert(id) }
+            if !observations.contains(id) {
+                if observations.count >= Self.maximumTrackedPairObservations,
+                    let evicted = observations.min(by: { $0.uuidString < $1.uuidString }) {
+                    observations.remove(evicted)
+                }
+                observations.insert(id)
+                pair.totalObservationCount = max(pair.effectiveObservationCount + 1, observations.count)
+            } else {
+                pair.totalObservationCount = max(pair.totalObservationCount, observations.count)
+            }
             pair.pairObservations = observations
+            pair.lastObservedAt = now
             pair.candidateID = candidate.candidateID
             pair.originalContext = candidate.originalText
             pair.correctedContext = candidate.correctedText
             pair.inputScope = nil
             correction.originals[pairIndex] = pair
-            correction.count = max(correction.count, observations.count) // legacy decoding only
+            correction.count = max(correction.count, pair.effectiveObservationCount) // legacy decoding only
             corrections[index] = correction
         }
 
@@ -226,7 +312,7 @@ actor AutoLearnReviewProposalStore {
                     || Self.isDismissed(source: $0.text, destination: destination, in: updatedDismissedPairs)
             }
             for originalIndex in correction.originals.indices {
-                if (correction.originals[originalIndex].pairObservations?.count ?? 0) < threshold {
+                if correction.originals[originalIndex].effectiveObservationCount < threshold {
                     correction.originals[originalIndex].suggestionOrder = nil
                 } else if correction.originals[originalIndex].suggestionOrder == nil {
                     correction.originals[originalIndex].suggestionOrder = order
@@ -235,15 +321,101 @@ actor AutoLearnReviewProposalStore {
             }
             corrections[index] = correction
         }
+        pruneOverflowAndExpired(now: now)
         corrections.removeAll { $0.originals.isEmpty }
         guard corrections != snapshot else { return 0 }
         try saveChanges(restoring: snapshot)
         return suggestedReplacementIDs.subtracting(previousSuggestionIDs).count
     }
 
+    private func pruneOverflowAndExpired(now: Date) {
+        for index in corrections.indices {
+            corrections[index].originals.removeAll { original in
+                original.suggestionOrder == nil
+                    && now.timeIntervalSince(original.lastObservedAt) >= Self.unpromotedExpirationInterval
+            }
+        }
+
+        var unpromoted: [(id: UUID, lastObservedAt: Date, count: Int)] = []
+        var promoted: [(id: UUID, count: Int, lastObservedAt: Date, order: Int)] = []
+        for correction in corrections {
+            for original in correction.originals {
+                if let order = original.suggestionOrder {
+                    promoted.append((original.id, original.effectiveObservationCount, original.lastObservedAt, order))
+                } else {
+                    unpromoted.append((original.id, original.lastObservedAt, original.effectiveObservationCount))
+                }
+            }
+        }
+
+        var idsToRemove = Set<UUID>()
+        if unpromoted.count > Self.maximumUnpromotedPairs {
+            unpromoted.sort { lhs, rhs in
+                if lhs.lastObservedAt != rhs.lastObservedAt {
+                    return lhs.lastObservedAt < rhs.lastObservedAt
+                }
+                if lhs.count != rhs.count {
+                    return lhs.count < rhs.count
+                }
+                return lhs.id.uuidString < rhs.id.uuidString
+            }
+            let excess = unpromoted.count - Self.maximumUnpromotedPairs
+            for item in unpromoted.prefix(excess) {
+                idsToRemove.insert(item.id)
+            }
+        }
+
+        if promoted.count > Self.maximumPromotedSuggestions {
+            promoted.sort { lhs, rhs in
+                if lhs.count != rhs.count {
+                    return lhs.count < rhs.count
+                }
+                if lhs.lastObservedAt != rhs.lastObservedAt {
+                    return lhs.lastObservedAt < rhs.lastObservedAt
+                }
+                if lhs.order != rhs.order {
+                    return lhs.order < rhs.order
+                }
+                return lhs.id.uuidString < rhs.id.uuidString
+            }
+            let excess = promoted.count - Self.maximumPromotedSuggestions
+            for item in promoted.prefix(excess) {
+                idsToRemove.insert(item.id)
+            }
+        }
+
+        guard !idsToRemove.isEmpty else { return }
+        for index in corrections.indices {
+            corrections[index].originals.removeAll { idsToRemove.contains($0.id) }
+        }
+    }
+
     /// Resolve only the exact shown pair. Competing destinations stay reviewable.
     func removeApprovedSuggestion(_ suggestion: AutoLearnSuggestion) throws {
         try resolve(suggestion, blockFuture: false)
+    }
+
+    func removeCompetingSuggestions(forOriginalKey originalKey: String) throws {
+        try loadIfNeeded()
+        let normalizedKey = WordReplacementVariants.key(for: originalKey)
+        guard !normalizedKey.isEmpty else { return }
+        let snapshot = corrections
+        for index in corrections.indices {
+            corrections[index].originals.removeAll {
+                WordReplacementVariants.key(for: $0.text) == normalizedKey
+            }
+        }
+        corrections.removeAll { $0.originals.isEmpty }
+        guard corrections != snapshot else { return }
+        try saveChanges(restoring: snapshot)
+    }
+
+    func clearPendingSuggestions() throws {
+        try loadIfNeeded()
+        let snapshot = corrections
+        guard !corrections.isEmpty else { return }
+        corrections = []
+        try saveChanges(restoring: snapshot)
     }
 
     func dismiss(_ suggestion: AutoLearnSuggestion) throws {
@@ -442,13 +614,23 @@ actor AutoLearnReviewProposalStore {
                     var existing = group.originals[existingIndex]
                     if let incomingObservations = original.pairObservations {
                         var merged = existing.pairObservations ?? []
+                        let existingCount = existing.effectiveObservationCount
+                        let incomingNewCount = incomingObservations.subtracting(merged).count
                         merged.formUnion(incomingObservations)
-                        if merged.count > 3 {
-                            merged = Set(merged.sorted { $0.uuidString < $1.uuidString }.prefix(3))
+                        if merged.count > Self.maximumTrackedPairObservations {
+                            merged = Set(merged.sorted { $0.uuidString < $1.uuidString }.suffix(Self.maximumTrackedPairObservations))
                         }
                         existing.pairObservations = merged
-                        group.count = max(group.count, merged.count)
+                        existing.totalObservationCount = max(
+                            existingCount + incomingNewCount,
+                            max(existing.totalObservationCount, original.totalObservationCount),
+                            merged.count
+                        )
+                        group.count = max(group.count, existing.effectiveObservationCount)
+                    } else {
+                        existing.totalObservationCount = max(existing.totalObservationCount, original.totalObservationCount)
                     }
+                    existing.lastObservedAt = max(existing.lastObservedAt, original.lastObservedAt)
                     if let incomingOrder = original.suggestionOrder {
                         if let existingOrder = existing.suggestionOrder {
                             existing.suggestionOrder = min(existingOrder, incomingOrder)
@@ -491,7 +673,7 @@ actor AutoLearnReviewProposalStore {
 
     private var suggestedReplacementIDs: Set<String> {
         Set(corrections.flatMap(\.originals).filter {
-            $0.suggestionOrder != nil && !($0.pairObservations?.isEmpty ?? true)
+            $0.suggestionOrder != nil && $0.effectiveObservationCount > 0
         }.map { $0.id.uuidString })
     }
 

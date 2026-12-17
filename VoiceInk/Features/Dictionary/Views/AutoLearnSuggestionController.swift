@@ -3,100 +3,215 @@ import SwiftUI
 
 @MainActor
 private final class AutoLearnSuggestionPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
 
 @MainActor
 final class AutoLearnSuggestionController: ObservableObject {
-    static let shared = AutoLearnSuggestionController(presentsPanel: false)
-    static let dismissalSeconds = 10
+    enum ResolutionAction {
+        case approve
+        case keepThisEditOnly
+        case dismiss
+    }
+
+    static let shared = AutoLearnSuggestionController(presentsPanel: true)
+    static let dismissalSeconds = 12
+    static let openReviewWindowNotification = Notification.Name.openAutoLearnReviewWindow
 
     @Published private(set) var suggestions: [AutoLearnSuggestion] = []
+    @Published private(set) var presentedSuggestionID: String?
     @Published private(set) var isApplying = false
+    @Published private(set) var isHovering = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var secondsRemaining = AutoLearnSuggestionController.dismissalSeconds
     @Published private(set) var dismissalDeadline: ContinuousClock.Instant?
+
     private let presentsPanel: Bool
     private let service: AutoLearnService
     private var panel: NSPanel?
     private var dismissTask: Task<Void, Never>?
+    private var dismissedToastSignatures: Set<String> = []
 
     init(presentsPanel: Bool = true, service: AutoLearnService = .shared) {
         self.presentsPanel = presentsPanel
         self.service = service
     }
 
+    var presentedSuggestion: AutoLearnSuggestion? {
+        guard let presentedSuggestionID else { return nil }
+        return suggestions.first(where: { $0.id == presentedSuggestionID })
+    }
+
+    var isValidSuggestion: Bool {
+        guard let suggestion = presentedSuggestion else { return false }
+        return Self.isApprovable(suggestion)
+    }
+
+    static func isApprovable(_ suggestion: AutoLearnSuggestion) -> Bool {
+        suggestion.isValid && suggestion.originals.count == 1
+    }
+
+    private static func toastSignature(for suggestion: AutoLearnSuggestion) -> String {
+        "\(suggestion.id):\(suggestion.observationCount)"
+    }
+
     func update(_ suggestions: [AutoLearnSuggestion]) {
-        let previous = self.suggestions.first
+        let previousPresented = presentedSuggestion
         self.suggestions = suggestions
-        guard let suggestion = suggestions.first else {
-            dismissTask?.cancel()
-            dismissTask = nil
-            dismissalDeadline = nil
-            errorMessage = nil
-            panel?.close()
-            panel = nil
+
+        guard let head = suggestions.first else {
+            hidePanel()
             return
         }
-        if suggestion != previous {
-            errorMessage = nil
-            secondsRemaining = Self.dismissalSeconds
-            if presentsPanel { scheduleDismissal() }
+        guard presentsPanel else { return }
+
+        if let currentID = presentedSuggestionID,
+           let current = suggestions.first(where: { $0.id == currentID }) {
+            if current != previousPresented {
+                resizePanel()
+            }
+            if panel == nil {
+                present()
+                resizePanel()
+            }
+            return
         }
-        if presentsPanel, panel == nil {
+
+        let headSignature = Self.toastSignature(for: head)
+        if dismissedToastSignatures.contains(headSignature) {
+            hidePanel()
+            return
+        }
+
+        presentedSuggestionID = head.id
+        errorMessage = nil
+        secondsRemaining = Self.dismissalSeconds
+        if !isHovering && !isApplying {
+            scheduleDismissal(startingFrom: Self.dismissalSeconds)
+        }
+        if panel == nil {
             present()
         }
         resizePanel()
     }
 
-    func resolve(approve: Bool) {
-        guard !isApplying, let suggestion = suggestions.first else { return }
-        guard !approve || isValidSuggestion else { return }
+    func setHovering(_ hovering: Bool) {
+        guard isHovering != hovering else { return }
+        isHovering = hovering
+        guard presentsPanel, panel != nil, presentedSuggestion != nil else { return }
+        if hovering {
+            pauseDismissalTimer()
+        } else if !isApplying, errorMessage == nil, secondsRemaining > 0 {
+            scheduleDismissal(startingFrom: max(1, secondsRemaining))
+        }
+    }
+
+    func openReviewWindow() {
+        if let current = presentedSuggestion {
+            dismissedToastSignatures.insert(Self.toastSignature(for: current))
+        }
+        hidePanel()
+        MenuBarManager.requestOpenAutoLearnReviewWindow()
+    }
+
+    func resolve(suggestionID: String, action: ResolutionAction) {
+        guard !isApplying,
+              let suggestion = suggestions.first(where: { $0.id == suggestionID }) else { return }
+        if action == .approve, !Self.isApprovable(suggestion) { return }
+
         isApplying = true
         errorMessage = nil
+        pauseDismissalTimer()
+
+        let signature = Self.toastSignature(for: suggestion)
         Task {
             do {
-                if approve {
-                    _ = try await service.approveSuggestion(suggestion)
-                } else {
+                switch action {
+                case .approve:
+                    let approved = try await service.approveSuggestion(suggestion)
+                    if approved {
+                        dismissedToastSignatures.insert(signature)
+                        if presentedSuggestionID == suggestionID {
+                            hidePanel()
+                        }
+                    } else if presentedSuggestionID == suggestionID {
+                        errorMessage = "候補が変わりました。最新の内容を確認してください。"
+                    }
+                case .keepThisEditOnly:
+                    dismissedToastSignatures.insert(signature)
+                    let kept = try await service.keepThisEditOnly(suggestion)
+                    if kept {
+                        if presentedSuggestionID == suggestionID {
+                            hidePanel()
+                        }
+                    } else if presentedSuggestionID == suggestionID {
+                        errorMessage = "候補が変わりました。最新の内容を確認してください。"
+                    }
+                case .dismiss:
+                    dismissedToastSignatures.insert(signature)
                     try await service.dismissSuggestion(suggestion)
+                    if presentedSuggestionID == suggestionID {
+                        hidePanel()
+                    }
                 }
             } catch {
-                if suggestions.first == suggestion {
+                if presentedSuggestionID == suggestionID {
                     errorMessage = error.localizedDescription
                 }
             }
             isApplying = false
             resizePanel()
-            if let current = suggestions.first, current != suggestion,
-                errorMessage == nil, secondsRemaining == 0 {
-                hidePanel()
+            if panel != nil,
+               presentedSuggestion != nil,
+               errorMessage == nil,
+               !isHovering {
+                if secondsRemaining > 0 {
+                    scheduleDismissal(startingFrom: max(1, secondsRemaining))
+                } else if let current = presentedSuggestion {
+                    dismissedToastSignatures.insert(Self.toastSignature(for: current))
+                    hidePanel()
+                }
             }
         }
     }
 
-    var isValidSuggestion: Bool {
-        suggestions.first?.isValid == true
+    private func pauseDismissalTimer() {
+        dismissTask?.cancel()
+        dismissTask = nil
+        dismissalDeadline = nil
     }
 
-    private func scheduleDismissal() {
+    private func scheduleDismissal(startingFrom durationSeconds: Int = AutoLearnSuggestionController.dismissalSeconds) {
         dismissTask?.cancel()
-        guard let suggestion = suggestions.first else { return }
-        secondsRemaining = Self.dismissalSeconds
+        guard let suggestion = presentedSuggestion else { return }
+        let clampedSeconds = max(1, durationSeconds)
+        secondsRemaining = clampedSeconds
         let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(Self.dismissalSeconds))
+        let deadline = clock.now.advanced(by: .seconds(clampedSeconds))
         dismissalDeadline = deadline
+        let pinnedID = suggestion.id
+        let signature = Self.toastSignature(for: suggestion)
+
         dismissTask = Task { [weak self] in
             while !Task.isCancelled {
                 do {
                     try await clock.sleep(until: min(deadline, clock.now.advanced(by: .seconds(1))))
                 } catch { return }
-                guard let self, !Task.isCancelled, self.suggestions.first == suggestion else { return }
+                guard let self,
+                      !Task.isCancelled,
+                      self.presentedSuggestionID == pinnedID else { return }
+                if self.isHovering || self.isApplying {
+                    self.dismissalDeadline = nil
+                    return
+                }
                 let remaining = clock.now.duration(to: deadline).components
                 self.secondsRemaining = max(0, Int(remaining.seconds) + (remaining.attoseconds > 0 ? 1 : 0))
                 if self.secondsRemaining == 0 {
-                    if self.errorMessage == nil { self.hidePanel() }
+                    if self.errorMessage == nil {
+                        self.dismissedToastSignatures.insert(signature)
+                        self.hidePanel()
+                    }
                     return
                 }
             }
@@ -108,7 +223,8 @@ final class AutoLearnSuggestionController: ObservableObject {
         dismissTask = nil
         dismissalDeadline = nil
         errorMessage = nil
-        suggestions = []
+        isHovering = false
+        presentedSuggestionID = nil
         panel?.close()
         panel = nil
     }
@@ -129,12 +245,16 @@ final class AutoLearnSuggestionController: ObservableObject {
         let view = AutoLearnSuggestionView(controller: self)
         let hostingView = NSHostingView(rootView: view)
         guard let metrics = MiniRecorderPanel.calculateWindowMetrics(size: hostingView.fittingSize)?.offsetBy(dx: 0, dy: 48) else { return }
-        let panel = AutoLearnSuggestionPanel(contentRect: metrics,
-            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let panel = AutoLearnSuggestionPanel(
+            contentRect: metrics,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
         panel.contentView = hostingView
         panel.isFloatingPanel = true
         panel.becomesKeyOnlyIfNeeded = true
-        panel.level = .statusBar
+        panel.level = .floating
         panel.backgroundColor = .clear
         panel.appearance = nil
         panel.isOpaque = false
@@ -152,18 +272,24 @@ private struct AutoLearnSuggestionView: View {
     @ObservedObject var controller: AutoLearnSuggestionController
 
     var body: some View {
-        if let suggestion = controller.suggestions.first {
+        if let suggestion = controller.presentedSuggestion {
+            let suggestionID = suggestion.id
             AutoLearnSuggestionContent(
                 originalText: suggestion.originals.map(\.text).joined(separator: ", "),
                 correctedText: suggestion.replacementText,
+                observationCount: suggestion.observationCount,
+                remainingCount: max(0, controller.suggestions.count - 1),
                 secondsRemaining: controller.secondsRemaining,
                 dismissalDeadline: controller.dismissalDeadline,
                 dismissalSeconds: AutoLearnSuggestionController.dismissalSeconds,
                 isApplying: controller.isApplying,
-                isValid: controller.isValidSuggestion,
+                isValid: AutoLearnSuggestionController.isApprovable(suggestion),
                 errorMessage: controller.errorMessage,
-                onApprove: { controller.resolve(approve: true) },
-                onDismiss: { controller.resolve(approve: false) }
+                onApprove: { controller.resolve(suggestionID: suggestionID, action: .approve) },
+                onKeepThisEditOnly: { controller.resolve(suggestionID: suggestionID, action: .keepThisEditOnly) },
+                onDismiss: { controller.resolve(suggestionID: suggestionID, action: .dismiss) },
+                onShowAll: { controller.openReviewWindow() },
+                onHoverChange: { controller.setHovering($0) }
             )
         }
     }

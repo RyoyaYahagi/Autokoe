@@ -39,7 +39,12 @@ struct TranscriptionOutputFilter {
     private static let horizontalWhitespaceRegex = try? NSRegularExpression(pattern: #"[ \t]{2,}"#)
     private static let fillerPlanCache = FillerPlanCache()
 
-    static func filter(_ text: String, language: String? = nil) -> String {
+    static func filter(
+        _ text: String,
+        language: String? = nil,
+        isFillerRemovalEnabled: Bool? = nil,
+        fillerWords: [String]? = nil
+    ) -> String {
         var filteredText = text
 
         if let regex = nonSpeechMarkerRegex {
@@ -48,20 +53,32 @@ struct TranscriptionOutputFilter {
                 in: filteredText, options: [], range: range, withTemplate: "")
         }
 
-        let fillers = FillerWordManager.shared.fillerWords
-        let plan = fillerPlanCache.plan(for: fillers) { buildFillerPlan(for: $0) }
-        for regex in plan.nonSpacedRegexes {
-            filteredText = regex.stringByReplacingMatches(
-                in: filteredText,
-                range: NSRange(filteredText.startIndex..., in: filteredText),
-                withTemplate: ""
+        let resolvedIsEnabled: Bool
+        let resolvedFillers: [String]
+        if let isFillerRemovalEnabled, let fillerWords {
+            resolvedIsEnabled = isFillerRemovalEnabled
+            resolvedFillers = fillerWords
+        } else {
+            let config = FillerWordManager.shared.currentConfiguration()
+            resolvedIsEnabled = isFillerRemovalEnabled ?? config.isEnabled
+            resolvedFillers = fillerWords ?? config.words
+        }
+
+        if resolvedIsEnabled, !resolvedFillers.isEmpty {
+            let plan = fillerPlanCache.plan(for: resolvedFillers) { buildFillerPlan(for: $0) }
+            for regex in plan.nonSpacedRegexes {
+                filteredText = regex.stringByReplacingMatches(
+                    in: filteredText,
+                    range: NSRange(filteredText.startIndex..., in: filteredText),
+                    withTemplate: ""
+                )
+            }
+            filteredText = FillerWordCleanup.remove(
+                from: filteredText,
+                fillerRegexes: plan.spacedRegexes,
+                language: language
             )
         }
-        filteredText = FillerWordCleanup.remove(
-            from: filteredText,
-            fillerRegexes: plan.spacedRegexes,
-            language: language
-        )
 
         // Normalize horizontal whitespace without flattening paragraphs or lists.
         if let regex = horizontalWhitespaceRegex {
@@ -110,21 +127,17 @@ struct TranscriptionOutputFilter {
     /// 読点の付かない語中の文字列を消さない。
     private static func fillerPattern(for fillerWord: String) -> String? {
         let trimmed = fillerWord.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
+        guard !trimmed.isEmpty, !usesWordBoundaries(for: trimmed) else { return nil }
         let escaped = NSRegularExpression.escapedPattern(for: trimmed)
 
-        guard usesWordBoundaries(for: trimmed) else {
-            if trimmed.count == 1 {
-                // 1文字フィラー（「ま」等）は「いま、」「そのまま、」「ひま、」の語尾誤爆を防ぐため、
-                // 左境界（文頭・句読点・括弧等）かつ直後の読点 [、,，] を必須にする。
-                return "(?:^|(?<=[\(leadingBoundaryCharacters)]))(?:(?:\(escaped))[、,，])"
-            }
-            // 2文字以上の非空白区切りフィラーも左境界を必須にしつつ、
-            // 「…ここまで、えーと」のように直前読点＋文末フィラーをまとめて消す挙動を維持する。
-            return "(?:^|(?<=[\(leadingBoundaryCharacters)]))(?:\(escaped))[、,，]|(?:[、,，]|(?:^|(?<=[\(leadingBoundaryCharacters)])))(?:\(escaped))(?=[\(delimiterCharacters)]|$)"
+        if trimmed.count == 1 {
+            // 1文字フィラー（「ま」等）は「いま、」「そのまま、」「ひま、」の語尾誤爆を防ぐため、
+            // 左境界（文頭・句読点・括弧等）かつ直後の読点 [、,，] を必須にする。
+            return "(?:^|(?<=[\(leadingBoundaryCharacters)]))(?:(?:\(escaped))[、,，])"
         }
-
-        return "\\b\(escaped)\\b[,.]?"
+        // 2文字以上の非空白区切りフィラーも左境界を必須にしつつ、
+        // 「…ここまで、えーと」のように直前読点＋文末フィラーをまとめて消す挙動を維持する。
+        return "(?:^|(?<=[\(leadingBoundaryCharacters)]))(?:\(escaped))[、,，]|(?:[、,，]|(?:^|(?<=[\(leadingBoundaryCharacters)])))(?:\(escaped))(?=[\(delimiterCharacters)]|$)"
     }
 
     /// 空白で語を区切らない言語で、フィラーの直前に置かれたときに左境界として許可する文字。

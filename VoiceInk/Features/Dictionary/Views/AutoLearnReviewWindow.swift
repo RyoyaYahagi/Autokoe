@@ -20,8 +20,14 @@ struct AutoLearnReviewWindow: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("直前の登録を元に戻す") { undo() }
-                    .disabled(!canUndo || busy)
+                HStack(spacing: 8) {
+                    if inbox.suggestions.count >= 2 {
+                        Button("候補をすべてクリア") { clearPendingSuggestions() }
+                            .disabled(busy)
+                    }
+                    Button("直前の登録を元に戻す") { undo() }
+                        .disabled(!canUndo || busy)
+                }
             }
             Toggle("承認済みの学習置換を使う", isOn: Binding(
                 get: { appliesRules },
@@ -80,7 +86,7 @@ struct AutoLearnReviewWindow: View {
                         .help("既に行った訂正を残します。貼り直しや辞書登録はしません。")
                     Button("辞書に登録") { run(suggestion, action: .approve) }
                         .buttonStyle(.borderedProminent)
-                        .disabled(!suggestion.isValid)
+                        .disabled(!(suggestion.isValid && suggestion.originals.count == 1))
                     Button("候補に出さない") { run(suggestion, action: .reject) }
                     Spacer()
                 }.disabled(busy)
@@ -122,6 +128,20 @@ struct AutoLearnReviewWindow: View {
             rules = []
             canUndo = false
             status = "学習置換ルールの読み込みに失敗しました。元のファイルは変更していません。"
+        }
+    }
+
+    private func clearPendingSuggestions() {
+        guard !busy else { return }
+        busy = true
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                _ = try await AutoLearnService.shared.clearPendingSuggestions()
+                status = "確認待ちの候補をすべてクリアしました。"
+            } catch {
+                status = "候補をクリアできませんでした。"
+            }
         }
     }
 

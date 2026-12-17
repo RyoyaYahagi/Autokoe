@@ -14,6 +14,7 @@ struct VoiceInkApp: App {
     @StateObject private var recorderUIManager: RecorderUIManager
     @StateObject private var recordingShortcutManager: RecordingShortcutManager
     @StateObject private var menuBarManager: MenuBarManager
+    @StateObject private var menuBarIconState: MenuBarIconState
     @StateObject private var mainWindowNavigation = MainWindowNavigation.shared
     @StateObject private var settingsNavigation = SettingsNavigation.shared
     @AppStorage(OnboardingSettings.completedV2Key) private var hasCompletedOnboardingV2 = false
@@ -110,7 +111,10 @@ struct VoiceInkApp: App {
 
         let menuBarManager = MenuBarManager()
         _menuBarManager = StateObject(wrappedValue: menuBarManager)
-        menuBarManager.configure(engine: engine)
+
+        let menuBarIconState = MenuBarIconState()
+        menuBarIconState.configure(engine: engine)
+        _menuBarIconState = StateObject(wrappedValue: menuBarIconState)
 
         let prewarmService = ModelPrewarmService(
             transcriptionModelManager: transcriptionModelManager,
@@ -259,6 +263,7 @@ struct VoiceInkApp: App {
                             })
                 }
             }
+            .background(MainWindowRequestBridge(menuBarManager: menuBarManager))
         }
         .windowToolbarStyle(.unified)
         .defaultSize(width: AppWindowLayout.width, height: AppWindowLayout.minimumHeight)
@@ -292,20 +297,8 @@ struct VoiceInkApp: App {
             .environmentObject(menuBarManager)
             .environmentObject(recordingShortcutManager)
         } label: {
-            let image: NSImage = {
-                let icon = NSImage(named: "menuBarIcon")
-                    ?? NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Autokoe")
-                    ?? NSImage(size: NSSize(width: 22, height: 22))
-                if icon.size.width > 0, icon.size.height > 0 {
-                    let ratio = icon.size.height / icon.size.width
-                    icon.size.height = 22
-                    icon.size.width = 22 / ratio
-                }
-                return icon
-            }()
-
-            MenuBarAutokoeIcon(engine: engine, image: image)
-                .background(MainWindowRequestBridge(menuBarManager: menuBarManager))
+            Image(nsImage: menuBarIconState.statusBarImage)
+                .accessibilityLabel(menuBarIconState.statusBarAccessibilityLabel)
         }
         .menuBarExtraStyle(.menu)
 
@@ -363,6 +356,10 @@ private struct MainWindowRequestBridge: View {
             .onReceive(NotificationCenter.default.publisher(for: .openSettingsRequested)) { _ in
                 menuBarManager.activateForPresentedWindow()
                 openSettings()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .openAutoLearnReviewWindow)) { _ in
+                menuBarManager.activateForPresentedWindow()
+                openWindow(id: AutoLearnReviewWindow.windowID)
             }
     }
 }

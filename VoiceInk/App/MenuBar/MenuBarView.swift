@@ -14,6 +14,7 @@ struct MenuBarView: View {
     @ObservedObject var audioDeviceManager = AudioDeviceManager.shared
     @AppStorage(OnboardingSettings.completedV2Key) private var hasCompletedOnboardingV2 = false
     @State private var captureState: RecordingState = .idle
+    @State private var pendingSuggestionCount = 0
 
     var body: some View {
         VStack {
@@ -24,6 +25,9 @@ struct MenuBarView: View {
             }
         }
         .onReceive(engine.$recordingState.removeDuplicates()) { captureState = $0 }
+        .onReceive(AutoLearnSuggestionController.shared.$suggestions.map(\.count).removeDuplicates()) {
+            pendingSuggestionCount = $0
+        }
     }
 
     private var onboardingMenu: some View {
@@ -51,7 +55,7 @@ struct MenuBarView: View {
                     Task { @MainActor in await recorderUIManager.cancelRecording() }
                 }
             }
-            Button("学習候補…") {
+            Button(pendingSuggestionCount > 0 ? "学習候補（\(pendingSuggestionCount)件）…" : "学習候補…") {
                 menuBarManager.activateForPresentedWindow()
                 openWindow(id: AutoLearnReviewWindow.windowID)
             }
@@ -108,7 +112,7 @@ struct MenuBarView: View {
             }
 
             Button("Quick History") {
-                menuBarManager.openQuickHistory()
+                menuBarManager.openQuickHistory(engine: engine)
             }
             .keyboardShortcut("h", modifiers: [.command, .shift])
 
@@ -157,27 +161,4 @@ struct MenuBarView: View {
         }
     }
 
-}
-
-/// Subscribe only to the phase; partial transcripts do not refresh the menu icon.
-struct MenuBarAutokoeIcon: View {
-    let engine: VoiceInkEngine
-    let image: NSImage
-    @State private var phase: RecordingState = .idle
-
-    var body: some View {
-        Group {
-            switch phase {
-            case .idle:
-                Image(nsImage: image).accessibilityLabel("Autokoe")
-            case .recording:
-                Image(systemName: "record.circle").accessibilityLabel("Autokoe 録音中")
-            case .starting:
-                Image(systemName: "mic").accessibilityLabel("Autokoe 録音準備中")
-            case .transcribing, .enhancing, .busy:
-                Image(systemName: "ellipsis.circle").accessibilityLabel("Autokoe 処理中")
-            }
-        }
-        .onReceive(engine.$recordingState.removeDuplicates()) { phase = $0 }
-    }
 }
