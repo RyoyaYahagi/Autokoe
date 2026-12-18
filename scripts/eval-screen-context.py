@@ -49,6 +49,24 @@ EVERYDAY_PROTECTED_WORDS = {
     "検証", "供用",
 }
 
+# Semantic collocations where the spoken original word carries clear intended meaning
+# (e.g. "APIの使用は許可しません", "配列処理で添字..."). When matched in the same
+# spoken sentence, hold/abstain rather than auto-replacing with a homophone/phonetic neighbor.
+ORIGINAL_WORD_PROTECTED_COLLOCATIONS: dict[str, set[str]] = {
+    "使用": {
+        "許可", "禁止", "制限", "取りやめ", "中止", "不可", "料金", "方法",
+        "開始", "終了", "頻度", "回数", "継続", "再開", "停止", "控える", "控え",
+    },
+    "配列": {
+        "添字", "要素", "インデックス", "長さ", "サイズ", "宣言", "初期化",
+        "先頭", "末尾", "次元",
+    },
+    "以降": {"来週", "来月", "来年", "明日", "昨日", "以前", "今月", "今年"},
+    "交渉": {"価格", "継続", "難航", "決裂", "成立", "開始", "条件", "先方"},
+    "会議": {"定例", "参加", "開催", "議事録", "出席", "欠席", "招集"},
+    "対照": {"比較", "実験", "群", "対照的"},
+}
+
 MINIMUM_SALIENCE_SCORE = 1.5
 SOURCE_CONFIG = {
     "windowTitle": (2.0, 3.2),
@@ -62,7 +80,7 @@ READINGS = {
     "対象": "たいしょう", "対照": "たいしょう", "回帰": "かいき", "会議": "かいぎ",
     "検証": "けんしょう", "現象": "げんしょう", "構成": "こうせい", "校正": "こうせい",
     "厚生": "こうせい", "実装": "じっそう", "実相": "じっそう", "公証": "こうしょう",
-    "交渉": "こうしょう", "同期": "どうき", "動機": "どうき", "制約": "せいやく",
+    "交渉": "こうしょう", "考証": "こうしょう", "同期": "どうき", "動機": "どうき", "制約": "せいやく",
     "製薬": "せいやく", "依存": "いぞん", "異存": "いぞん", "結合": "けつごう",
     "血合": "けつごう", "署名": "しょめい", "書名": "しょめい", "並列": "へいれつ",
     "配列": "はいれつ", "設定": "せってい", "接底": "せってい", "保存": "ほぞん",
@@ -451,6 +469,22 @@ def extract_local_context(text: str, tokens: list[SpanToken], idx: int) -> Local
     )
 
 
+def has_protected_original_collocation(src_surface: str, text: str, start: int, end: int) -> bool:
+    """Hold/abstain when the spoken original word has a clear semantic collocation in its sentence."""
+    collocations = ORIGINAL_WORD_PROTECTED_COLLOCATIONS.get(src_surface)
+    if not collocations:
+        return False
+    sent_start = max(0, start - 96)
+    for m in SENTENCE_SPLIT_RE.finditer(text[:start]):
+        sent_start = max(sent_start, m.end())
+    sent_end = min(len(text), end + 96)
+    m_after = SENTENCE_SPLIT_RE.search(text[end:])
+    if m_after:
+        sent_end = min(sent_end, end + m_after.start())
+    sentence_other = text[sent_start:start] + text[end:sent_end]
+    return any(col in sentence_other for col in collocations)
+
+
 def score_context_match(src: LocalContext, occs: list[LocalContext]) -> float:
     best = 0.0
     for occ in occs:
@@ -493,13 +527,16 @@ class CandidateProfile:
     location_score: float
     ax_location_score: float
     ocr_only: bool
+    ax_occurrences: list[LocalContext]
+    ocr_occurrences: list[LocalContext]
     occurrences: list[LocalContext]
 
 
 def build_screen_index(ctx: dict, guarded: bool) -> tuple[dict[str, dict[str, CandidateProfile]], set[str], list[str]]:
     per_surface_counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     per_surface_prox: dict[str, float] = defaultdict(float)
-    per_surface_occs: dict[str, list[LocalContext]] = defaultdict(list)
+    per_surface_ax_occs: dict[str, list[LocalContext]] = defaultdict(list)
+    per_surface_ocr_occs: dict[str, list[LocalContext]] = defaultdict(list)
     per_surface_reading: dict[str, str] = {}
     all_screen_surfaces: set[str] = set()
     full_texts: list[str] = []
@@ -525,7 +562,11 @@ def build_screen_index(ctx: dict, guarded: bool) -> tuple[dict[str, dict[str, Ca
                 prox = 0.4 * (tok.end / text_len)
                 if prox > per_surface_prox[tok.surface]:
                     per_surface_prox[tok.surface] = prox
-            per_surface_occs[tok.surface].append(extract_local_context(text, tokens, idx))
+            loc_ctx = extract_local_context(text, tokens, idx)
+            if field_name == "ocrText":
+                per_surface_ocr_occs[tok.surface].append(loc_ctx)
+            else:
+                per_surface_ax_occs[tok.surface].append(loc_ctx)
 
     by_reading: dict[str, dict[str, CandidateProfile]] = defaultdict(dict)
     for surface, counts in per_surface_counts.items():
@@ -542,13 +583,17 @@ def build_screen_index(ctx: dict, guarded: bool) -> tuple[dict[str, dict[str, Ca
             ocr_s = min(cap, w * (1.0 + 0.35 * math.log(counts["ocrText"]))) if guarded else w * counts["ocrText"]
         ax_score = title_s + focused_s
         total_loc = ax_score + ocr_s
+        ax_occs = per_surface_ax_occs[surface]
+        ocr_occs = per_surface_ocr_occs[surface]
         by_reading[r][surface] = CandidateProfile(
             surface=surface,
             reading=r,
             location_score=total_loc,
             ax_location_score=ax_score,
             ocr_only=(ax_score == 0.0 and ocr_s > 0.0),
-            occurrences=per_surface_occs[surface],
+            ax_occurrences=ax_occs,
+            ocr_occurrences=ocr_occs,
+            occurrences=ax_occs + ocr_occs,
         )
     return by_reading, all_screen_surfaces, full_texts
 
@@ -558,20 +603,27 @@ def resolve_stage1_5(
     src_ctx: LocalContext,
     candidates: dict[str, CandidateProfile],
 ) -> str | None:
-    """5 fail-closed gates for multi-candidate homophone disambiguation."""
-    scored: list[tuple[str, float, float, float, CandidateProfile]] = []
+    """5 fail-closed gates for multi-candidate homophone disambiguation.
+
+    Positive promotion uses AX/Title salience & context exclusively so background OCR
+    can never amplify or launder a replacement candidate. OCR still participates
+    defensively for source-context protection and rival conflict detection.
+    """
+    scored: list[tuple[str, float, float, float, float, float, CandidateProfile]] = []
     for surf, prof in candidates.items():
-        ctx_s = score_context_match(src_ctx, prof.occurrences)
-        total = prof.location_score + ctx_s
-        scored.append((surf, total, prof.location_score, ctx_s, prof))
+        ax_ctx_s = score_context_match(src_ctx, prof.ax_occurrences)
+        all_ctx_s = score_context_match(src_ctx, prof.occurrences)
+        ax_total = prof.ax_location_score + ax_ctx_s
+        def_total = prof.location_score + all_ctx_s
+        scored.append((surf, ax_total, prof.ax_location_score, ax_ctx_s, def_total, all_ctx_s, prof))
     scored.sort(key=lambda x: (x[1], x[3], x[2]), reverse=True)
     if len(scored) < 2:
         return None
 
-    c1_surf, c1_tot, c1_loc, c1_ctx, c1_prof = scored[0]
-    c2_surf, c2_tot, c2_loc, c2_ctx, c2_prof = scored[1]
+    c1_surf, c1_tot, c1_loc, c1_ctx, _, _, c1_prof = scored[0]
+    c2_surf, _, _, _, c2_def_tot, c2_def_ctx, c2_prof = scored[1]
 
-    # Gate 1: Salience
+    # Gate 1: Salience (AX/Title only)
     if c1_loc < MINIMUM_SALIENCE_SCORE:
         return None
 
@@ -582,19 +634,19 @@ def resolve_stage1_5(
         if src_ctx_score >= 2.0:
             return None
 
-    # Gate 5: Bidirectional conflict guard
-    if c1_ctx >= 2.0 and c2_ctx >= 2.0:
+    # Gate 5: Bidirectional conflict guard (defensive: includes rival OCR context)
+    if c1_ctx >= 2.0 and c2_def_ctx >= 2.0:
         return None
 
-    # Gate 3 & 4: Evidence sufficiency + margin/ratio
+    # Gate 3 & 4: Evidence sufficiency + margin/ratio (c1 uses AX/Title only; c2 uses defensive total)
     if c1_ctx >= 2.0:
-        if (c1_ctx - c2_ctx) >= 2.0 and (c1_tot - c2_tot) >= 1.8 and (c1_tot / max(c2_tot, 0.5)) >= 1.4:
+        if (c1_ctx - c2_def_ctx) >= 2.0 and (c1_tot - c2_def_tot) >= 1.8 and (c1_tot / max(c2_def_tot, 0.5)) >= 1.4:
             return c1_surf
         return None
 
     # Case B: source not on screen, dominant AX/title vs OCR-only runner-up
     if not src_present and c1_prof.ax_location_score >= 3.0 and c2_prof.ocr_only:
-        if (c1_tot - c2_tot) >= 1.8 and (c1_tot / max(c2_tot, 0.5)) >= 1.5:
+        if (c1_tot - c2_def_tot) >= 1.8 and (c1_tot / max(c2_def_tot, 0.5)) >= 1.5:
             return c1_surf
 
     return None
@@ -607,8 +659,9 @@ def resolve_tier2_phonetic(
     by_reading: dict[str, dict[str, CandidateProfile]],
     all_screen_surfaces: set[str],
     allow_unanchored_self_override: bool = False,
+    self_in_ax: bool = False,
 ) -> str | None:
-    """Safe phonetic mora-distance matcher (runs when Tier 1 has 0 hits, or self-only hit with 0 context)."""
+    """Safe phonetic mora-distance matcher (runs when Tier 1 has 0 hits, or unanchored self hit)."""
     # Guard 1: Self-Presence Guard
     if src_surface in all_screen_surfaces and not allow_unanchored_self_override:
         return None
@@ -634,39 +687,45 @@ def resolve_tier2_phonetic(
                 continue
             if not is_script_compatible(src_surface, surf, tier=2):
                 continue
-            ctx_s = score_context_match(src_ctx, prof.occurrences)
-            # When overriding a self-present screen token (whose own context is 0), require Strong Anchor >= 3.0
-            if allow_unanchored_self_override and ctx_s < 3.0:
-                continue
+            # Positive promotion uses AX/Title salience and context exclusively
+            ax_loc = prof.ax_location_score
+            ctx_s = score_context_match(src_ctx, prof.ax_occurrences)
+            # Overriding a self-present screen token requires strict multi-anchor evidence when in AX/Title
+            if allow_unanchored_self_override:
+                min_override_ctx = 3.5 if self_in_ax else 3.0
+                if ctx_s < min_override_ctx:
+                    continue
             # Everyday words always require Strong Anchor
             if is_everyday and ctx_s < 2.0:
                 continue
-            # Long katakana compound internal-anchor: L >= 7, cost <= 0.35, cost/L <= 0.06
+            # Long katakana compound internal-anchor: same-length voicing/dakuten slip only
+            # (blocks length-changing long-vowel 'ー' insertions like スーパーモデル -> スーパーモデルー)
             long_kata_internal_anchor = (
                 is_pure_katakana(src_surface)
                 and is_pure_katakana(surf)
+                and len(src_surface) == len(surf)
                 and L >= 7
-                and cost <= 0.35
-                and (cost / L) <= 0.06
+                and cost <= 0.25
+                and (cost / L) <= 0.05
             )
             if L == 3:
-                if prof.location_score < 2.0 or ctx_s < 2.0:
+                if ax_loc < 2.0 or ctx_s < 2.0:
                     continue
             elif L == 4:
                 if ctx_s >= 2.0:
-                    if prof.location_score < 1.5:
+                    if ax_loc < 1.5:
                         continue
                 elif ctx_s >= 0.8:
-                    if prof.location_score < 2.0:
+                    if ax_loc < 2.0:
                         continue
                 else:
                     continue
             else:  # L >= 5
-                if prof.location_score < 1.5:
+                if ax_loc < 1.5:
                     continue
                 if ctx_s < 0.8 and not long_kata_internal_anchor:
                     continue
-            qualifying.append((surf, cost, prof.location_score + ctx_s))
+            qualifying.append((surf, cost, ax_loc + ctx_s))
 
     # Fail-closed on ambiguity: require exactly 1 qualifying candidate
     if len(qualifying) == 1:
@@ -679,10 +738,7 @@ def resolve_katakana_prefix_split(
     src_reading: str,
     by_reading: dict[str, dict[str, CandidateProfile]],
 ) -> tuple[str, int] | None:
-    """Split contiguous katakana compound when a unique high-salience prefix matches
-    (exact prefix e.g. ドッカーコンテナ -> Dockerコンテナ, or Tier-2 phonetic prefix
-    when the remaining suffix matches the candidate's right-adjacent token on screen,
-    e.g. ドカーイメージ -> Dockerイメージ)."""
+    """Split contiguous katakana compound when a unique high-salience AX/Title prefix matches."""
     if not is_pure_katakana(src_surface) or len(src_surface) < 4:
         return None
     exact_matches: set[tuple[str, int]] = set()
@@ -690,23 +746,23 @@ def resolve_katakana_prefix_split(
     for r_cand, profs in by_reading.items():
         if len(r_cand) < 3:
             continue
-        # 1. Exact prefix match
+        # 1. Exact prefix match (AX/Title salience only)
         if src_reading.startswith(r_cand) and len(src_reading) - len(r_cand) >= 2:
             for surf, prof in profs.items():
-                if prof.location_score < MINIMUM_SALIENCE_SCORE:
+                if prof.ax_location_score < MINIMUM_SALIENCE_SCORE:
                     continue
                 if script_kind(surf) not in ("ascii", "katakana"):
                     continue
                 if surf != src_surface[:len(r_cand)]:
                     exact_matches.add((surf, len(r_cand)))
             continue
-        # 2. Phonetic prefix match guarded by exact right-adjacent suffix on screen
+        # 2. Phonetic prefix match guarded by exact right-adjacent suffix in AX/Title
         for surf, prof in profs.items():
-            if prof.location_score < MINIMUM_SALIENCE_SCORE:
+            if prof.ax_location_score < MINIMUM_SALIENCE_SCORE:
                 continue
             if script_kind(surf) not in ("ascii", "katakana"):
                 continue
-            for occ in prof.occurrences:
+            for occ in prof.ax_occurrences:
                 right_tok = occ.direct_right
                 if not right_tok or not is_pure_katakana(right_tok) or len(right_tok) < 3:
                     continue
@@ -744,6 +800,8 @@ def apply_correction(asr: str, ctx: dict, mode: str) -> str:
         r = reading_of(tok.surface)
         if not r:
             continue
+        if guarded and has_protected_original_collocation(tok.surface, asr, tok.start, tok.end):
+            continue
 
         chosen: str | None = None
         rep_start, rep_end = tok.start, tok.end
@@ -759,12 +817,16 @@ def apply_correction(asr: str, ctx: dict, mode: str) -> str:
                 compat = {s: p for s, p in cand_map.items() if is_script_compatible(tok.surface, s, tier=1)}
                 if len(compat) == 1:
                     only_surf, only_prof = next(iter(compat.items()))
-                    if only_surf != tok.surface and only_prof.location_score >= MINIMUM_SALIENCE_SCORE:
+                    if only_surf != tok.surface and only_prof.ax_location_score >= MINIMUM_SALIENCE_SCORE:
                         chosen = only_surf
-                    elif only_surf == tok.surface and score_context_match(src_ctx, only_prof.occurrences) < 2.0:
+                    elif (
+                        only_surf == tok.surface
+                        and score_context_match(src_ctx, only_prof.occurrences) < 2.0
+                    ):
                         c = resolve_tier2_phonetic(
                             tok.surface, r, src_ctx, by_reading, all_screen_surfaces,
                             allow_unanchored_self_override=True,
+                            self_in_ax=(only_prof.ax_location_score > 0.0),
                         )
                         if c and c != tok.surface:
                             chosen = c

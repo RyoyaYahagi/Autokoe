@@ -39,6 +39,23 @@ struct ScreenContextCorrector: Sendable {
         "検証", "供用",
     ]
 
+    /// Semantic collocations where the spoken original word carries clear intended meaning.
+    /// When matched in the same spoken sentence, hold/abstain rather than auto-replacing.
+    static let originalWordProtectedCollocations: [String: Set<String>] = [
+        "使用": [
+            "許可", "禁止", "制限", "取りやめ", "中止", "不可", "料金", "方法",
+            "開始", "終了", "頻度", "回数", "継続", "再開", "停止", "控える", "控え",
+        ],
+        "配列": [
+            "添字", "要素", "インデックス", "長さ", "サイズ", "宣言", "初期化",
+            "先頭", "末尾", "次元",
+        ],
+        "以降": ["来週", "来月", "来年", "明日", "昨日", "以前", "今月", "今年"],
+        "交渉": ["価格", "継続", "難航", "決裂", "成立", "開始", "条件", "先方"],
+        "会議": ["定例", "参加", "開催", "議事録", "出席", "欠席", "招集"],
+        "対照": ["比較", "実験", "群", "対照的"],
+    ]
+
     /// Offline hiragana reading map for common ASCII tech terms so katakana ASR output
     /// (e.g., ドッカー -> Docker, ギットハブ -> GitHub) matches locally without network access.
     private static let knownASCIIReadings: [String: String] = [
@@ -93,6 +110,9 @@ struct ScreenContextCorrector: Sendable {
             guard isValidRange(token.range, in: nsText) else { continue }
             guard isReplaceableSourceToken(token.surface) else { continue }
             guard let reading = normalizedHiraganaReading(for: token.surface, latinHint: token.latin) else { continue }
+            if hasProtectedOriginalCollocation(sourceSurface: token.surface, nsText: nsText, range: token.range) {
+                continue
+            }
 
             let srcCtx = extractLocalContext(nsText: nsText, tokens: tokens, index: idx)
             var chosen: String?
@@ -101,7 +121,7 @@ struct ScreenContextCorrector: Sendable {
             if let candMap = index.byReading[reading], !candMap.isEmpty {
                 let compat = candMap.filter { isScriptCompatible(source: token.surface, candidate: $0.key, tier: 1) }
                 if compat.count == 1, let (onlySurf, onlyProf) = compat.first {
-                    if onlySurf != token.surface, onlyProf.locationScore >= Self.minimumSalienceScore {
+                    if onlySurf != token.surface, onlyProf.axLocationScore >= Self.minimumSalienceScore {
                         chosen = onlySurf
                     } else if onlySurf == token.surface,
                               scoreContextMatch(source: srcCtx, occurrences: onlyProf.occurrences) < 2.0 {
@@ -110,7 +130,8 @@ struct ScreenContextCorrector: Sendable {
                             sourceReading: reading,
                             sourceContext: srcCtx,
                             index: index,
-                            allowUnanchoredSelfOverride: true
+                            allowUnanchoredSelfOverride: true,
+                            selfInAX: onlyProf.axLocationScore > 0.0
                         ), t2 != token.surface {
                             chosen = t2
                         }
@@ -134,7 +155,7 @@ struct ScreenContextCorrector: Sendable {
                             candidates: compat.keys.sorted(),
                             leftContext: left,
                             rightContext: right
-                        ), let prof = compat[reranked], prof.locationScore >= Self.minimumSalienceScore,
+                        ), let prof = compat[reranked], prof.axLocationScore >= Self.minimumSalienceScore,
                            reranked != token.surface {
                             chosen = reranked
                         }
@@ -147,7 +168,8 @@ struct ScreenContextCorrector: Sendable {
                     sourceReading: reading,
                     sourceContext: srcCtx,
                     index: index,
-                    allowUnanchoredSelfOverride: false
+                    allowUnanchoredSelfOverride: false,
+                    selfInAX: false
                 ), t2 != token.surface {
                     chosen = t2
                 } else if let splitHit = resolveKatakanaPrefixSplit(
@@ -232,6 +254,8 @@ struct ScreenContextCorrector: Sendable {
         let locationScore: Double
         let axLocationScore: Double
         let ocrOnly: Bool
+        let axOccurrences: [LocalContext]
+        let ocrOccurrences: [LocalContext]
         let occurrences: [LocalContext]
     }
 
@@ -260,7 +284,8 @@ struct ScreenContextCorrector: Sendable {
 
         var countsBySurface: [String: (title: Int, focused: Int, ocr: Int)] = [:]
         var proximityBySurface: [String: Double] = [:]
-        var occsBySurface: [String: [LocalContext]] = [:]
+        var axOccsBySurface: [String: [LocalContext]] = [:]
+        var ocrOccsBySurface: [String: [LocalContext]] = [:]
         var readingBySurface: [String: String] = [:]
         var allSurfaces: Set<String> = []
         var fullTexts: [String] = []
@@ -293,9 +318,12 @@ struct ScreenContextCorrector: Sendable {
                     counts.ocr += 1
                 }
                 countsBySurface[token.surface] = counts
-                occsBySurface[token.surface, default: []].append(
-                    extractLocalContext(nsText: nsText, tokens: tokens, index: idx)
-                )
+                let locCtx = extractLocalContext(nsText: nsText, tokens: tokens, index: idx)
+                if kind == .ocrText {
+                    ocrOccsBySurface[token.surface, default: []].append(locCtx)
+                } else {
+                    axOccsBySurface[token.surface, default: []].append(locCtx)
+                }
             }
         }
 
@@ -313,6 +341,8 @@ struct ScreenContextCorrector: Sendable {
                 : 0.0
             let axScore = titleScore + focusedScore
             let totalLoc = axScore + ocrScore
+            let axOccs = axOccsBySurface[surface] ?? []
+            let ocrOccs = ocrOccsBySurface[surface] ?? []
 
             let profile = CandidateProfile(
                 surface: surface,
@@ -320,7 +350,9 @@ struct ScreenContextCorrector: Sendable {
                 locationScore: totalLoc,
                 axLocationScore: axScore,
                 ocrOnly: axScore == 0.0 && ocrScore > 0.0,
-                occurrences: occsBySurface[surface] ?? []
+                axOccurrences: axOccs,
+                ocrOccurrences: ocrOccs,
+                occurrences: axOccs + ocrOccs
             )
             byReading[reading, default: [:]][surface] = profile
         }
@@ -337,27 +369,38 @@ struct ScreenContextCorrector: Sendable {
     ) -> String? {
         struct ScoredCandidate {
             let surface: String
-            let total: Double
-            let loc: Double
-            let ctx: Double
+            let axTotal: Double
+            let axLoc: Double
+            let axCtx: Double
+            let defTotal: Double
+            let defCtx: Double
             let profile: CandidateProfile
         }
 
         let scored = candidates.map { (surf, prof) -> ScoredCandidate in
-            let ctx = scoreContextMatch(source: sourceContext, occurrences: prof.occurrences)
-            return ScoredCandidate(surface: surf, total: prof.locationScore + ctx, loc: prof.locationScore, ctx: ctx, profile: prof)
+            let axCtx = scoreContextMatch(source: sourceContext, occurrences: prof.axOccurrences)
+            let allCtx = scoreContextMatch(source: sourceContext, occurrences: prof.occurrences)
+            return ScoredCandidate(
+                surface: surf,
+                axTotal: prof.axLocationScore + axCtx,
+                axLoc: prof.axLocationScore,
+                axCtx: axCtx,
+                defTotal: prof.locationScore + allCtx,
+                defCtx: allCtx,
+                profile: prof
+            )
         }.sorted { lhs, rhs in
-            if lhs.total != rhs.total { return lhs.total > rhs.total }
-            if lhs.ctx != rhs.ctx { return lhs.ctx > rhs.ctx }
-            return lhs.loc > rhs.loc
+            if lhs.axTotal != rhs.axTotal { return lhs.axTotal > rhs.axTotal }
+            if lhs.axCtx != rhs.axCtx { return lhs.axCtx > rhs.axCtx }
+            return lhs.axLoc > rhs.axLoc
         }
 
         guard scored.count >= 2 else { return nil }
         let c1 = scored[0]
         let c2 = scored[1]
 
-        // Gate 1: Salience
-        guard c1.loc >= Self.minimumSalienceScore else { return nil }
+        // Gate 1: Salience (AX/Title only)
+        guard c1.axLoc >= Self.minimumSalienceScore else { return nil }
 
         // Gate 2: Source-context protection (protect source when it has a Strong Anchor)
         let sourcePresent = candidates[sourceSurface] != nil
@@ -368,16 +411,16 @@ struct ScreenContextCorrector: Sendable {
             }
         }
 
-        // Gate 5: Bidirectional conflict guard
-        if c1.ctx >= 2.0 && c2.ctx >= 2.0 {
+        // Gate 5: Bidirectional conflict guard (defensive: includes rival OCR context)
+        if c1.axCtx >= 2.0 && c2.defCtx >= 2.0 {
             return nil
         }
 
-        // Gate 3 & 4: Evidence sufficiency + margin/ratio
-        if c1.ctx >= 2.0 {
-            if (c1.ctx - c2.ctx) >= 2.0,
-               (c1.total - c2.total) >= 1.8,
-               (c1.total / max(c2.total, 0.5)) >= 1.4 {
+        // Gate 3 & 4: Evidence sufficiency + margin/ratio (c1 uses AX/Title only; c2 uses defensive total)
+        if c1.axCtx >= 2.0 {
+            if (c1.axCtx - c2.defCtx) >= 2.0,
+               (c1.axTotal - c2.defTotal) >= 1.8,
+               (c1.axTotal / max(c2.defTotal, 0.5)) >= 1.4 {
                 return c1.surface
             }
             return nil
@@ -385,7 +428,7 @@ struct ScreenContextCorrector: Sendable {
 
         // Case B: source not on screen, dominant AX/title vs OCR-only runner-up
         if !sourcePresent, c1.profile.axLocationScore >= 3.0, c2.profile.ocrOnly {
-            if (c1.total - c2.total) >= 1.8, (c1.total / max(c2.total, 0.5)) >= 1.5 {
+            if (c1.axTotal - c2.defTotal) >= 1.8, (c1.axTotal / max(c2.defTotal, 0.5)) >= 1.5 {
                 return c1.surface
             }
         }
@@ -400,7 +443,8 @@ struct ScreenContextCorrector: Sendable {
         sourceReading: String,
         sourceContext: LocalContext,
         index: ScreenIndex,
-        allowUnanchoredSelfOverride: Bool
+        allowUnanchoredSelfOverride: Bool,
+        selfInAX: Bool
     ) -> String? {
         if index.allSurfaces.contains(sourceSurface) && !allowUnanchoredSelfOverride {
             return nil
@@ -420,29 +464,36 @@ struct ScreenContextCorrector: Sendable {
             for (surf, prof) in profiles {
                 if surf == sourceSurface { continue }
                 guard isScriptCompatible(source: sourceSurface, candidate: surf, tier: 2) else { continue }
-                let ctxScore = scoreContextMatch(source: sourceContext, occurrences: prof.occurrences)
+                // Positive promotion uses AX/Title salience and context exclusively
+                let axLoc = prof.axLocationScore
+                let ctxScore = scoreContextMatch(source: sourceContext, occurrences: prof.axOccurrences)
 
-                if allowUnanchoredSelfOverride && ctxScore < 3.0 { continue }
+                if allowUnanchoredSelfOverride {
+                    let minOverrideCtx = selfInAX ? 3.5 : 3.0
+                    if ctxScore < minOverrideCtx { continue }
+                }
                 if isEveryday && ctxScore < 2.0 { continue }
 
+                // Same-length voicing/dakuten slip only (blocks length-changing 'ー' insertions)
                 let longKataInternalAnchor = isPureKatakana(sourceSurface)
                     && isPureKatakana(surf)
+                    && sourceSurface.count == surf.count
                     && moraLen >= 7
-                    && cost <= 0.35
-                    && (cost / Double(moraLen)) <= 0.06
+                    && cost <= 0.25
+                    && (cost / Double(moraLen)) <= 0.05
 
                 if moraLen == 3 {
-                    if prof.locationScore < 2.0 || ctxScore < 2.0 { continue }
+                    if axLoc < 2.0 || ctxScore < 2.0 { continue }
                 } else if moraLen == 4 {
                     if ctxScore >= 2.0 {
-                        if prof.locationScore < 1.5 { continue }
+                        if axLoc < 1.5 { continue }
                     } else if ctxScore >= 0.8 {
-                        if prof.locationScore < 2.0 { continue }
+                        if axLoc < 2.0 { continue }
                     } else {
                         continue
                     }
                 } else {
-                    if prof.locationScore < 1.5 { continue }
+                    if axLoc < 1.5 { continue }
                     if ctxScore < 0.8 && !longKataInternalAnchor { continue }
                 }
                 qualifying.append(surf)
@@ -470,7 +521,7 @@ struct ScreenContextCorrector: Sendable {
             if sourceReading.hasPrefix(candReading), sourceReading.count - candReading.count >= 2 {
                 let prefixSurface = String(sourceSurface.prefix(candReading.count))
                 for (surf, prof) in profiles {
-                    guard prof.locationScore >= Self.minimumSalienceScore else { continue }
+                    guard prof.axLocationScore >= Self.minimumSalienceScore else { continue }
                     let ck = scriptKind(surf)
                     guard ck == .ascii || ck == .katakana else { continue }
                     if surf != prefixSurface {
@@ -484,10 +535,10 @@ struct ScreenContextCorrector: Sendable {
             }
 
             for (surf, prof) in profiles {
-                guard prof.locationScore >= Self.minimumSalienceScore else { continue }
+                guard prof.axLocationScore >= Self.minimumSalienceScore else { continue }
                 let ck = scriptKind(surf)
                 guard ck == .ascii || ck == .katakana else { continue }
-                for occ in prof.occurrences {
+                for occ in prof.axOccurrences {
                     guard let rightTok = occ.directRight,
                           isPureKatakana(rightTok),
                           rightTok.count >= 3,
@@ -514,6 +565,18 @@ struct ScreenContextCorrector: Sendable {
             return (first.0, first.1)
         }
         return nil
+    }
+
+    private func hasProtectedOriginalCollocation(sourceSurface: String, nsText: NSString, range: NSRange) -> Bool {
+        guard let collocations = Self.originalWordProtectedCollocations[sourceSurface] else { return false }
+        let (sentStart, sentEnd) = sentenceBounds(in: nsText, around: range)
+        let beforeRange = NSRange(location: sentStart, length: max(0, range.location - sentStart))
+        let afterStart = range.location + range.length
+        let afterRange = NSRange(location: afterStart, length: max(0, sentEnd - afterStart))
+        let before = isValidRange(beforeRange, in: nsText) ? nsText.substring(with: beforeRange) : ""
+        let after = isValidRange(afterRange, in: nsText) ? nsText.substring(with: afterRange) : ""
+        let sentenceOther = before + after
+        return collocations.contains { sentenceOther.contains($0) }
     }
 
     // MARK: - Context Extraction & Scoring

@@ -253,5 +253,60 @@ struct ScreenContextTestsMain {
             "okurigana-mixed verb 切る must not be overwritten"
         )
         print("PASS ScreenContextCorrector Stage 1.5, Tier 2, katakana split, and adversarial guards")
+
+        // 9. Sol review overcorrection guards (OCR separation, AX self-presence, semantic collocation, long-vowel guard)
+        let solCase1Snap = ScreenContextSnapshot(
+            bundleIdentifier: "com.apple.dt.Xcode",
+            windowTitle: "API仕様書と使用ガイド",
+            focusedSurroundingText: "APIの仕様を公開します。使用上の注意は別紙です。",
+            source: .accessibility,
+            capturedAt: now
+        )
+        require(
+            corrector.correct("APIの使用は許可しません。", using: solCase1Snap, now: now) == "APIの使用は許可しません。",
+            "Sol Case 1: protected semantic collocation 使用+許可 must abstain"
+        )
+        require(
+            corrector.correct("APIの使用を確認してレビューしてください", using: solCase1Snap, now: now) == "APIの仕様を確認してレビューしてください",
+            "Sol Case 1 boundary: non-protected APIの使用を確認 must still resolve to 仕様"
+        )
+
+        let solCase2Snap = ScreenContextSnapshot(
+            bundleIdentifier: "com.apple.dt.Xcode",
+            windowTitle: "並列処理設計",
+            focusedSurroundingText: "配列は基礎。並列処理で処理を分担する。",
+            source: .accessibility,
+            capturedAt: now
+        )
+        require(
+            corrector.correct("配列処理で添字によるアクセスをします。", using: solCase2Snap, now: now) == "配列処理で添字によるアクセスをします。",
+            "Sol Case 2: AX-present 配列 with 添字 collocation must not be overwritten to 並列"
+        )
+
+        let solCase3Snap = ScreenContextSnapshot(
+            bundleIdentifier: "com.apple.dt.Xcode",
+            windowTitle: "使用上の注意と仕様一覧",
+            focusedSurroundingText: "利用に先立ち説明してください。",
+            ocrText: "APIの仕様書。APIの仕様書。APIの仕様書。",
+            source: .accessibilityAndOCR,
+            capturedAt: now
+        )
+        require(
+            corrector.correct("APIの使用は取りやめました。", using: solCase3Snap, now: now) == "APIの使用は取りやめました。",
+            "Sol Case 3: OCR-derived context must never promote a candidate in Stage 1.5"
+        )
+
+        let longVowelSnap = ScreenContextSnapshot(
+            bundleIdentifier: "com.apple.Notes",
+            windowTitle: "スーパーモデルー",
+            focusedSurroundingText: "スーパーモデルー一覧。スーパーモデルー詳細。",
+            source: .accessibility,
+            capturedAt: now
+        )
+        require(
+            corrector.correct("スーパーモデルの写真を保存します。", using: longVowelSnap, now: now) == "スーパーモデルの写真を保存します。",
+            "Tier 2 long katakana internal anchor must block length-changing long-vowel insertions"
+        )
+        print("PASS ScreenContextCorrector Sol review overcorrection guards")
     }
 }

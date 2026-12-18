@@ -915,6 +915,126 @@
         "focusedText": "共有 詳細 履歴 通知 印刷 作成 追加 変更",
         "ocrText": ""
       }
+    },
+    {
+      "id": "neg_sol_01",
+      "group": "negative",
+      "category": "sol_review_overcorrection",
+      "asr": "APIの使用は許可しません。",
+      "expected": "APIの使用は許可しません。",
+      "context": {
+        "windowTitle": "API仕様書と使用ガイド",
+        "focusedText": "APIの仕様を公開します。使用上の注意は別紙です。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_sol_02",
+      "group": "negative",
+      "category": "sol_review_overcorrection",
+      "asr": "配列処理で添字によるアクセスをします。",
+      "expected": "配列処理で添字によるアクセスをします。",
+      "context": {
+        "windowTitle": "並列処理設計",
+        "focusedText": "配列は基礎。並列処理で処理を分担する。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_sol_03",
+      "group": "negative",
+      "category": "sol_review_overcorrection",
+      "asr": "APIの使用は取りやめました。",
+      "expected": "APIの使用は取りやめました。",
+      "context": {
+        "windowTitle": "使用上の注意と仕様一覧",
+        "focusedText": "利用に先立ち説明してください。",
+        "ocrText": "APIの仕様書。APIの仕様書。APIの仕様書。"
+      }
+    },
+    {
+      "id": "neg_sol_04",
+      "group": "negative",
+      "category": "sol_review_overcorrection",
+      "asr": "APIの使用を確認してください",
+      "expected": "APIの使用を確認してください",
+      "context": {
+        "windowTitle": "使用ガイドと仕様一覧",
+        "focusedText": "最新版の資料を共有します。",
+        "ocrText": "APIの仕様を確認してください。APIの仕様書。APIの仕様。"
+      }
+    },
+    {
+      "id": "neg_sol_05",
+      "group": "negative",
+      "category": "sol_review_overcorrection",
+      "asr": "大文字小文字の使用を禁止します。",
+      "expected": "大文字小文字の使用を禁止します。",
+      "context": {
+        "windowTitle": "文字の仕様",
+        "focusedText": "大文字小文字の仕様を統一する。使用は任意。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_sol_06",
+      "group": "negative",
+      "category": "sol_review_overcorrection",
+      "asr": "価格交渉が難航しています。",
+      "expected": "価格交渉が難航しています。",
+      "context": {
+        "windowTitle": "価格考証ノート",
+        "focusedText": "価格考証を実施します。交渉履歴は別管理。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_sol_07",
+      "group": "negative",
+      "category": "sol_review_overcorrection",
+      "asr": "スーパーモデルの写真を保存します。",
+      "expected": "スーパーモデルの写真を保存します。",
+      "context": {
+        "windowTitle": "スーパーモデルー",
+        "focusedText": "スーパーモデルー一覧。スーパーモデルー詳細。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_sol_08",
+      "group": "negative",
+      "category": "sol_review_overcorrection",
+      "asr": "スーパープロトコルを実装します。",
+      "expected": "スーパープロトコルを実装します。",
+      "context": {
+        "windowTitle": "スーパープロトコール仕様",
+        "focusedText": "スーパープロトコールを定義する。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_sol_01",
+      "group": "positive",
+      "category": "sol_review_boundary",
+      "asr": "APIの使用を確認してレビューしてください",
+      "expected": "APIの仕様を確認してレビューしてください",
+      "context": {
+        "windowTitle": "API仕様書と使用ガイド",
+        "focusedText": "APIの仕様を公開します。使用上の注意は別紙です。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_sol_02",
+      "group": "positive",
+      "category": "sol_review_boundary",
+      "asr": "システムブロンプトを更新しました",
+      "expected": "システムプロンプトを更新しました",
+      "context": {
+        "windowTitle": "システムプロンプト設計",
+        "focusedText": "システムプロンプトのバージョン管理を行う。",
+        "ocrText": ""
+      }
     }
   ]
 }
