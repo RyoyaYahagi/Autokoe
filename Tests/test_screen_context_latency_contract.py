@@ -80,6 +80,25 @@ class ScreenContextLatencyAndDoublePasteContractTests(unittest.TestCase):
         lt = LAST_TRANSCRIPTION_FILE.read_text(encoding="utf-8")
         self.assertIn("pasteInFlight.withLock", lt)
 
+    def test_screen_context_corrector_safety_locality_and_weakness_fix_contracts(self) -> None:
+        corrector = (REPO_ROOT / "VoiceInk/Features/ScreenContext/ScreenContextCorrector.swift").read_text(encoding="utf-8")
+        # Zero external network or disk persistence
+        for forbidden in ("URLSession", "URLRequest", "FileManager", "UserDefaults", "as!", "try!"):
+            self.assertNotIn(forbidden, corrector)
+        # OCR cap must remain strictly below minimumSalienceScore (1.5)
+        self.assertIn("private static let ocrTextCap: Double = 1.1", corrector)
+        self.assertIn("static let minimumSalienceScore: Double = 1.5", corrector)
+        # Stage 1.5, Tier 2 phonetic mora distance, compound katakana split, fixed reranker window
+        self.assertIn("private func resolveStage1_5(", corrector)
+        self.assertIn("private func resolveTier2Phonetic(", corrector)
+        self.assertIn("private func resolveKatakanaPrefixSplit(", corrector)
+        self.assertIn("private func moraDistance(", corrector)
+        self.assertIn("rerankerContextWindowUTF16: Int = 64", corrector)
+        self.assertIn("isBoundSuffixCompound(", corrector)
+        self.assertIn("isOkuriganaMixed(", corrector)
+        # UTF-16 safe non-overlapping range replacement
+        self.assertIn("nonOverlapping.reversed()", corrector)
+
 
 if __name__ == "__main__":
     unittest.main()

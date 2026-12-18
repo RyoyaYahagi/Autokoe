@@ -435,6 +435,486 @@
         "focusedText": "GitHub Personal Access Token",
         "ocrText": ""
       }
+    },
+    {
+      "id": "pos_w1_01",
+      "group": "positive",
+      "category": "ambiguous_context_resolved",
+      "asr": "APIの使用を確認してください",
+      "expected": "APIの仕様を確認してください",
+      "context": {
+        "windowTitle": "API仕様書と使用ガイド",
+        "focusedText": "APIの仕様を更新する。使用上の注意は別紙を参照。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_w1_02",
+      "group": "positive",
+      "category": "ambiguous_context_resolved",
+      "asr": "DBの以降手順を共有します",
+      "expected": "DBの移行手順を共有します",
+      "context": {
+        "windowTitle": "DB移行と来週以降の予定",
+        "focusedText": "DBの移行手順をまとめる。来週以降に実施予定。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_w1_03",
+      "group": "positive",
+      "category": "ambiguous_context_resolved",
+      "asr": "会議テストをCIで回します",
+      "expected": "回帰テストをCIで回します",
+      "context": {
+        "windowTitle": "回帰テストと定例会議",
+        "focusedText": "回帰テストをCIで実行する。定例会議は15時から。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_w1_04",
+      "group": "positive",
+      "category": "ambiguous_context_resolved",
+      "asr": "処理対照のファイルを追加します",
+      "expected": "処理対象のファイルを追加します",
+      "context": {
+        "windowTitle": "対象と対照の設計",
+        "focusedText": "処理対象のファイルを一覧化する。対照群との比較は後日。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_w1_05",
+      "group": "positive",
+      "category": "ambiguous_context_resolved",
+      "asr": "単体テストの実相を進めます",
+      "expected": "単体テストの実装を進めます",
+      "context": {
+        "windowTitle": "実装方針と実相の把握",
+        "focusedText": "単体テストの実装を完了する。実相の分析メモ。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_w1_06",
+      "group": "positive",
+      "category": "ambiguous_context_resolved",
+      "asr": "DMGの交渉を申請します",
+      "expected": "DMGの公証を申請します",
+      "context": {
+        "windowTitle": "DMG公証とライセンス交渉",
+        "focusedText": "DMGの公証を申請する。価格交渉は来月。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_w1_07",
+      "group": "positive",
+      "category": "ambiguous_context_resolved",
+      "asr": "データの動機を停止します",
+      "expected": "データの同期を停止します",
+      "context": {
+        "windowTitle": "データ同期と設計動機",
+        "focusedText": "データの同期を一時停止する。設計動機のメモ。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_w1_08",
+      "group": "positive",
+      "category": "ambiguous_context_resolved",
+      "asr": "全体の校正を見直します",
+      "expected": "全体の構成を見直します",
+      "context": {
+        "windowTitle": "システム構成設計",
+        "focusedText": "システム構成とモジュール構成の整理",
+        "ocrText": "別タブ: 厚生"
+      }
+    },
+    {
+      "id": "pos_w2_01",
+      "group": "positive",
+      "category": "phonetic_reading_shift",
+      "asr": "システムブロンプトを更新します",
+      "expected": "システムプロンプトを更新します",
+      "context": {
+        "windowTitle": "プロンプト設計",
+        "focusedText": "システムプロンプトとユーザープロンプトの調整",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_w2_02",
+      "group": "positive",
+      "category": "phonetic_reading_shift",
+      "asr": "ドカーイメージを作成します",
+      "expected": "Dockerイメージを作成します",
+      "context": {
+        "windowTitle": "Docker Desktop",
+        "focusedText": "Dockerイメージをビルドして起動する",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_w2_03",
+      "group": "positive",
+      "category": "phonetic_reading_shift",
+      "asr": "認証トクンを更新します",
+      "expected": "認証トークンを更新します",
+      "context": {
+        "windowTitle": "認証トークン管理",
+        "focusedText": "認証トークンの有効期限を確認",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_w2_04",
+      "group": "positive",
+      "category": "phonetic_reading_shift",
+      "asr": "コンテナの駆動を確認します",
+      "expected": "コンテナの起動を確認します",
+      "context": {
+        "windowTitle": "コンテナ起動手順",
+        "focusedText": "コンテナの起動とログ確認",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_w2_05",
+      "group": "positive",
+      "category": "phonetic_reading_shift",
+      "asr": "キットハブのプルリクを見ます",
+      "expected": "GitHubのプルリクを見ます",
+      "context": {
+        "windowTitle": "GitHub - Autokoe",
+        "focusedText": "GitHubのプルリクとレビュー",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_w2_06",
+      "group": "positive",
+      "category": "phonetic_reading_shift",
+      "asr": "非同期の配列処理を追加します",
+      "expected": "非同期の並列処理を追加します",
+      "context": {
+        "windowTitle": "並列処理設計",
+        "focusedText": "非同期の並列処理とワーカー管理",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_w2_07",
+      "group": "positive",
+      "category": "phonetic_reading_shift",
+      "asr": "本番へのテプロイを始めます",
+      "expected": "本番へのデプロイを始めます",
+      "context": {
+        "windowTitle": "本番デプロイ手順",
+        "focusedText": "本番へのデプロイとロールバック手順",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "pos_w2_08",
+      "group": "positive",
+      "category": "phonetic_reading_shift",
+      "asr": "オトコエのビルドを回します",
+      "expected": "Autokoeのビルドを回します",
+      "context": {
+        "windowTitle": "Autokoe - Xcode",
+        "focusedText": "Autokoeのビルドとテスト実行",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_ocr_01",
+      "group": "negative",
+      "category": "adversarial_ocr_repetition",
+      "asr": "新しいツールを使用します",
+      "expected": "新しいツールを使用します",
+      "context": {
+        "windowTitle": "メモ",
+        "focusedText": "本日の作業記録を書きます。",
+        "ocrText": "仕様 仕様 仕様 仕様 仕様"
+      }
+    },
+    {
+      "id": "neg_adv_ocr_02",
+      "group": "negative",
+      "category": "adversarial_ocr_repetition",
+      "asr": "午後の会議を始めます",
+      "expected": "午後の会議を始めます",
+      "context": {
+        "windowTitle": "Slack - general",
+        "focusedText": "これから打ち合わせです。",
+        "ocrText": "回帰 回帰 回帰 回帰"
+      }
+    },
+    {
+      "id": "neg_adv_ocr_03",
+      "group": "negative",
+      "category": "adversarial_ocr_repetition",
+      "asr": "不思議な現象が起きました",
+      "expected": "不思議な現象が起きました",
+      "context": {
+        "windowTitle": "日記",
+        "focusedText": "今日の出来事をメモする。",
+        "ocrText": "検証 検証 検証 検証 検証 検証"
+      }
+    },
+    {
+      "id": "neg_adv_ocr_04",
+      "group": "negative",
+      "category": "adversarial_ocr_repetition",
+      "asr": "価格の交渉を進めます",
+      "expected": "価格の交渉を進めます",
+      "context": {
+        "windowTitle": "営業メモ",
+        "focusedText": "先方と見積もりについて相談。",
+        "ocrText": "公証 公証 公証"
+      }
+    },
+    {
+      "id": "neg_adv_ambig_01",
+      "group": "negative",
+      "category": "adversarial_dual_homophone",
+      "asr": "どちらの使用も確認します",
+      "expected": "どちらの使用も確認します",
+      "context": {
+        "windowTitle": "仕様と使用の確認",
+        "focusedText": "仕様の確認と使用の確認を同時に行う。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_ambig_02",
+      "group": "negative",
+      "category": "adversarial_dual_homophone",
+      "asr": "予定の以降について相談します",
+      "expected": "予定の以降について相談します",
+      "context": {
+        "windowTitle": "移行と以降の相談",
+        "focusedText": "移行の相談と以降の相談を分ける。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_ambig_03",
+      "group": "negative",
+      "category": "adversarial_dual_homophone",
+      "asr": "実験の対照を確認します",
+      "expected": "実験の対照を確認します",
+      "context": {
+        "windowTitle": "実験対象と実験対照",
+        "focusedText": "実験の対象と実験の対照を比較する。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_ambig_04",
+      "group": "negative",
+      "category": "adversarial_dual_homophone",
+      "asr": "定例会議のメモを書きます",
+      "expected": "定例会議のメモを書きます",
+      "context": {
+        "windowTitle": "回帰テストと定例会議",
+        "focusedText": "回帰テストをCIで回す。定例会議のメモ。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_near_01",
+      "group": "negative",
+      "category": "adversarial_near_homophone",
+      "asr": "会計の資料を確認します",
+      "expected": "会計の資料を確認します",
+      "context": {
+        "windowTitle": "会議資料",
+        "focusedText": "会議の資料を事前に共有します。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_near_02",
+      "group": "negative",
+      "category": "adversarial_near_homophone",
+      "asr": "市場の調査を進めます",
+      "expected": "市場の調査を進めます",
+      "context": {
+        "windowTitle": "API仕様調査",
+        "focusedText": "仕様の調査メモをまとめる。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_near_03",
+      "group": "negative",
+      "category": "adversarial_near_homophone",
+      "asr": "手順を確立します",
+      "expected": "手順を確立します",
+      "context": {
+        "windowTitle": "手順確認",
+        "focusedText": "手順を確認するチェックリスト",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_near_04",
+      "group": "negative",
+      "category": "adversarial_near_homophone",
+      "asr": "終戦の記録を読みます",
+      "expected": "終戦の記録を読みます",
+      "context": {
+        "windowTitle": "バグ修正記録",
+        "focusedText": "修正の記録を残しておく。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_near_05",
+      "group": "negative",
+      "category": "adversarial_near_homophone",
+      "asr": "規則の改廃を検討します",
+      "expected": "規則の改廃を検討します",
+      "context": {
+        "windowTitle": "機能開発検討",
+        "focusedText": "開発の検討事項を整理する。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_near_06",
+      "group": "negative",
+      "category": "adversarial_near_homophone",
+      "asr": "重大な欠陥が見つかりました",
+      "expected": "重大な欠陥が見つかりました",
+      "context": {
+        "windowTitle": "テスト結果",
+        "focusedText": "重大な結果を確認する。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_near_07",
+      "group": "negative",
+      "category": "adversarial_near_homophone",
+      "asr": "会社の方針を説明します",
+      "expected": "会社の方針を説明します",
+      "context": {
+        "windowTitle": "開始方針",
+        "focusedText": "プロジェクト開始の説明を行う。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_near_08",
+      "group": "negative",
+      "category": "adversarial_near_homophone",
+      "asr": "性格の違いを分析します",
+      "expected": "性格の違いを分析します",
+      "context": {
+        "windowTitle": "経済政策分析",
+        "focusedText": "政策の違いを整理する。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_comp_01",
+      "group": "negative",
+      "category": "adversarial_compound_guard",
+      "asr": "サーバーの使用料を計算します",
+      "expected": "サーバーの使用料を計算します",
+      "context": {
+        "windowTitle": "API仕様書",
+        "focusedText": "REST APIの仕様を定義する。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_comp_02",
+      "group": "negative",
+      "category": "adversarial_compound_guard",
+      "asr": "会議室を予約しました",
+      "expected": "会議室を予約しました",
+      "context": {
+        "windowTitle": "回帰テスト",
+        "focusedText": "回帰テストをCIで回す。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_comp_03",
+      "group": "negative",
+      "category": "adversarial_compound_guard",
+      "asr": "配列変数を初期化します",
+      "expected": "配列変数を初期化します",
+      "context": {
+        "windowTitle": "並列実行設計",
+        "focusedText": "非同期並列タスクと並列ワーカー",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_verb_01",
+      "group": "negative",
+      "category": "adversarial_script_and_chrome",
+      "asr": "紙を切る準備をします",
+      "expected": "紙を切る準備をします",
+      "context": {
+        "windowTitle": "着る服のメモ",
+        "focusedText": "コートを着る準備をする。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_verb_02",
+      "group": "negative",
+      "category": "adversarial_script_and_chrome",
+      "asr": "駅で友達に会う予定です",
+      "expected": "駅で友達に会う予定です",
+      "context": {
+        "windowTitle": "条件に合う検索",
+        "focusedText": "条件に合う予定を探す。",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_ascii_01",
+      "group": "negative",
+      "category": "adversarial_script_and_chrome",
+      "asr": "gitのログを確認します",
+      "expected": "gitのログを確認します",
+      "context": {
+        "windowTitle": "GET /api/users",
+        "focusedText": "get request logs and response",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_ascii_02",
+      "group": "negative",
+      "category": "adversarial_script_and_chrome",
+      "asr": "2026年の計画を立てます",
+      "expected": "2026年の計画を立てます",
+      "context": {
+        "windowTitle": "2025年計画",
+        "focusedText": "2025年の振り返りと目標",
+        "ocrText": ""
+      }
+    },
+    {
+      "id": "neg_adv_chrome_01",
+      "group": "negative",
+      "category": "adversarial_script_and_chrome",
+      "asr": "施設の供用を開始します",
+      "expected": "施設の供用を開始します",
+      "context": {
+        "windowTitle": "共有",
+        "focusedText": "共有 詳細 履歴 通知 印刷 作成 追加 変更",
+        "ocrText": ""
+      }
     }
   ]
 }

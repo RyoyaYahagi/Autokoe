@@ -90,9 +90,16 @@ struct ScreenContextTestsMain {
         let abstained = corrector.correct("対照群との比較を行います", using: ambigSnap, now: now)
         require(abstained == "対照群との比較を行います", "ambiguous homophones must abstain, got: \(abstained)")
 
+        let trueAmbigSnap = ScreenContextSnapshot(
+            bundleIdentifier: "com.apple.Notes",
+            windowTitle: "対象と対照",
+            focusedSurroundingText: "対象の確認と対照の確認",
+            source: .accessibility,
+            capturedAt: now
+        )
         let rerankedCorrector = ScreenContextCorrector(reranker: MockReranker(pick: "対象"))
-        let reranked = rerankedCorrector.correct("対照群との比較を行います", using: ambigSnap, now: now)
-        require(reranked == "対象群との比較を行います", "Stage 2 reranker hook must resolve ambiguity when provided")
+        let reranked = rerankedCorrector.correct("どちらの対照も確認します", using: trueAmbigSnap, now: now)
+        require(reranked == "どちらの対象も確認します", "Stage 2 reranker hook must resolve ambiguity when Stage 1.5 abstains, got: \(reranked)")
 
         // 5. Corrector: UI chrome stoplist, low-salience OCR suppression, hiragana protection, privacy block
         let chromeSnap = ScreenContextSnapshot(
@@ -184,5 +191,67 @@ struct ScreenContextTestsMain {
         require(!ScreenContextOCRPolicy.isValidImageSize(width: 100, height: 0), "zero-height image must be rejected")
         require(ScreenContextOCRPolicy.isValidImageSize(width: 100, height: 80), "valid image dimensions must pass")
         print("PASS ScreenContextOCRPolicy language filtering and image size guards")
+
+        // 8. Stage 1.5 local context disambiguation, Tier 2 phonetic mora distance, compound katakana split, and adversarial guards
+        let dualHomophoneSnap = ScreenContextSnapshot(
+            bundleIdentifier: "com.apple.dt.Xcode",
+            windowTitle: "API仕様書と使用ガイド",
+            focusedSurroundingText: "APIの仕様を更新する。使用上の注意は別紙を参照。",
+            source: .accessibility,
+            capturedAt: now
+        )
+        let w1Resolved = corrector.correct("APIの使用を確認してください", using: dualHomophoneSnap, now: now)
+        require(w1Resolved == "APIの仕様を確認してください", "Stage 1.5 must resolve APIの仕様, got: \(w1Resolved)")
+
+        let phoneticSnap = ScreenContextSnapshot(
+            bundleIdentifier: "com.apple.dt.Xcode",
+            windowTitle: "本番デプロイ手順",
+            focusedSurroundingText: "本番へのデプロイとロールバック手順",
+            source: .accessibility,
+            capturedAt: now
+        )
+        let w2Resolved = corrector.correct("本番へのテプロイを始めます", using: phoneticSnap, now: now)
+        require(w2Resolved == "本番へのデプロイを始めます", "Tier 2 must fix voicing shift テプロイ->デプロイ, got: \(w2Resolved)")
+
+        let dockerSnap = ScreenContextSnapshot(
+            bundleIdentifier: "com.apple.dt.Xcode",
+            windowTitle: "Docker Desktop",
+            focusedSurroundingText: "DockerイメージをビルドしてDocker上で起動",
+            source: .accessibility,
+            capturedAt: now
+        )
+        let splitResolved = corrector.correct("ドッカーコンテナで動かします", using: dockerSnap, now: now)
+        require(splitResolved == "Dockerコンテナで動かします", "compound katakana prefix split must produce Dockerコンテナ, got: \(splitResolved)")
+
+        let repeatedOcrSnap = ScreenContextSnapshot(
+            bundleIdentifier: "com.apple.Notes",
+            windowTitle: "メモ",
+            focusedSurroundingText: "本日の作業記録を書きます。",
+            ocrText: "仕様 仕様 仕様 仕様 仕様",
+            source: .accessibilityAndOCR,
+            capturedAt: now
+        )
+        require(
+            corrector.correct("新しいツールを使用します", using: repeatedOcrSnap, now: now) == "新しいツールを使用します",
+            "repeated background OCR must stay capped below minimumSalienceScore"
+        )
+
+        require(
+            corrector.correct("サーバーの使用料を計算します", using: specSnap, now: now) == "サーバーの使用料を計算します",
+            "bound-suffix 3-char compound 使用料 must not be corrupted"
+        )
+
+        let verbSnap = ScreenContextSnapshot(
+            bundleIdentifier: "com.apple.Notes",
+            windowTitle: "着る服のメモ",
+            focusedSurroundingText: "コートを着る準備をする。",
+            source: .accessibility,
+            capturedAt: now
+        )
+        require(
+            corrector.correct("紙を切る準備をします", using: verbSnap, now: now) == "紙を切る準備をします",
+            "okurigana-mixed verb 切る must not be overwritten"
+        )
+        print("PASS ScreenContextCorrector Stage 1.5, Tier 2, katakana split, and adversarial guards")
     }
 }
