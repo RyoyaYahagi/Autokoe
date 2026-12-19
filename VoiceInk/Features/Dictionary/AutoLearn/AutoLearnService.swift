@@ -15,6 +15,7 @@ actor AutoLearnService {
 
     private var replacementStore: WordReplacementStore?
     var lifecycleGeneration: UInt64 = 0
+    private var pendingRetainedDraftGeneration: UInt64?
     private var snapshotCancellationGeneration: UInt64 = 0
     var activeToken: AutoLearnPasteToken?
     var modelContainer: ModelContainer?
@@ -284,7 +285,8 @@ actor AutoLearnService {
         processID: pid_t?,
         app: AutoLearnAppIdentity = .unknown,
         commandPosted: Bool,
-        shouldObserve: Bool = true
+        shouldObserve: Bool = true,
+        hasRetainedDraftProbe: Bool = false
     ) async -> UInt64? {
         guard isEnabled,
             isPrepared, !isRepairingData,
@@ -307,13 +309,15 @@ actor AutoLearnService {
             // Advance the generation without cancelling in-flight persistence so
             // any delayed capture from an earlier paste cannot arm after auto-send.
             lifecycleGeneration &+= 1
+            let generation = lifecycleGeneration
             let previousToken = resetObservation()
+            pendingRetainedDraftGeneration = hasRetainedDraftProbe ? generation : nil
             if let previousToken {
                 deadlineTask = Task { [weak self] in
                     await self?.persistFinishedSession(token: previousToken)
                 }
             }
-            return nil
+            return pendingRetainedDraftGeneration
         case .finalizePreviousAndObserve:
             guard let processID else { return nil }
             // Finalize the previous session after Command-V so Accessibility and
@@ -321,6 +325,7 @@ actor AutoLearnService {
             lifecycleGeneration &+= 1
             let generation = lifecycleGeneration
             let previousToken = resetObservation()
+            pendingRetainedDraftGeneration = nil
 
             guard lifecycleGeneration == generation, isEnabled else { return nil }
 
@@ -339,6 +344,33 @@ actor AutoLearnService {
             }
             return generation
         }
+    }
+
+    /// A sent key does not start normal learning. Only the pinned, retained
+    /// native draft can be activated; changing context invalidates this grant.
+    func observeRetainedDraftAfterReturn(
+        _ witness: AutoLearnTextEditDraftProbe.Witness,
+        generation: UInt64,
+        returnPostedAt: TimeInterval
+    ) async {
+        guard pendingRetainedDraftGeneration == generation, lifecycleGeneration == generation, isEnabled
+        else { return }
+        pendingRetainedDraftGeneration = nil
+        // The prior observation finishes through its normal path, outside the
+        // key-delivery timeline. A slow or cancelled proof simply expires.
+        let previousFinalization = deadlineTask
+        guard await sleep(nanoseconds: AutoLearnRetainedDraftPolicy.postReturnDelayNanoseconds) else { return }
+        await previousFinalization?.value
+        guard !Task.isCancelled, lifecycleGeneration == generation, isEnabled, activeToken == nil,
+            let token = await accessibilityRuntime.captureRetainedDraft(witness, returnPostedAt: returnPostedAt)
+        else { return }
+        guard !Task.isCancelled, lifecycleGeneration == generation, isEnabled, activeToken == nil else {
+            await accessibilityRuntime.discard(token: token)
+            return
+        }
+        let app = AutoLearnAppIdentity(appID: AutoLearnRetainedDraftPolicy.systemEditorBundleID, appName: "TextEdit")
+        activateObservation(token: token, app: app, processID: witness.anchor.processID)
+        await MainActor.run { AutoLearnStatsStore.shared.recordObservationArmed(app: app) }
     }
 
     func shutdown() async {
@@ -385,6 +417,10 @@ actor AutoLearnService {
             return
         }
 
+        activateObservation(token: token, app: app, processID: processID)
+    }
+
+    private func activateObservation(token: AutoLearnPasteToken, app: AutoLearnAppIdentity, processID: pid_t) {
         activeToken = token
         appByToken[token] = app
         focusObserver.start(processID: processID, token: token, handler: { [weak self] token in

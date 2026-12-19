@@ -103,7 +103,9 @@ OFFLINE_SWIFT_TESTS := \
 	Tests/run-auto-learn-app-health-tests.sh \
 	Tests/run-auto-learn-correction-diff-tests.sh \
 	Tests/run-auto-learn-paste-optimization-tests.sh \
+	Tests/run-auto-learn-retained-draft-tests.sh \
 	Tests/run-auto-learn-storage-tests.sh \
+	Tests/run-auto-learn-toast-selection-tests.sh \
 	Tests/run-auto-learn-web-focus-tests.sh \
 	Tests/run-local-haas-defaults-tests.sh \
 	Tests/run-local-haas-runtime-tests.sh \

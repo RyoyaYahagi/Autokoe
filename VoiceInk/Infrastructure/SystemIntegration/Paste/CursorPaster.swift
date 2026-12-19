@@ -21,6 +21,7 @@ class CursorPaster {
     struct PasteOutcome {
         let result: PasteResult
         let autoLearnGeneration: UInt64?
+        let retainedDraftProbe: AutoLearnTextEditDraftProbe?
     }
 
     private static let prePasteDelay: TimeInterval = 0.20
@@ -111,6 +112,7 @@ class CursorPaster {
         let shouldRestoreClipboard = pasteboard != nil
             && UserDefaults.standard.bool(forKey: "restoreClipboardAfterPaste")
         let savedContents: ClipboardSnapshot
+        var retainedDraftProbe: AutoLearnTextEditDraftProbe?
         if let pasteboard {
             savedContents = clipboardRestoreTracker.resolveSnapshotForNextPaste(
                 pending: pendingRestore,
@@ -144,9 +146,23 @@ class CursorPaster {
                     )
                 }
                 logger.error("Failed to prepare clipboard for paste id=\(sessionID, privacy: .public)")
-                return PasteOutcome(result: .commandNotPosted, autoLearnGeneration: nil)
+                return PasteOutcome(result: .commandNotPosted, autoLearnGeneration: nil, retainedDraftProbe: nil)
             }
 
+            if AutoLearnSettings.isEnabled, let app = NSWorkspace.shared.frontmostApplication,
+                AutoLearnRetainedDraftPolicy.isEligible(
+                    bundleID: app.bundleIdentifier, bundlePath: app.bundleURL?.standardizedFileURL.path,
+                    standardPaste: method == .standard, plainReturn: sendKey == .enter,
+                    secureInput: IsSecureEventInputEnabled()
+                ),
+                AutoLearnRetainedDraftPolicy.permitsTranscript(textToDeliver)
+            {
+                // Warm the empty-field witness during the existing settle wait.
+                // If AX isn't ready on time, continue the paste with no witness.
+                retainedDraftProbe = AutoLearnTextEditDraftProbe(
+                    processID: app.processIdentifier, expectedText: textToDeliver
+                )
+            }
             await wait(smartPunctuation ? 0.05 : prePasteDelay)
         } else {
             savedContents = []
@@ -160,7 +176,15 @@ class CursorPaster {
             .flatMap { Bundle(url: $0)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String }
         let focusDiagnostics = PasteFocusDiagnostics(sessionID: sessionID)
         focusDiagnostics.captureAroundPaste(processID: application?.processIdentifier, appIdentifier: appIdentifier)
+        if retainedDraftProbe?.pinBeforePaste(processID: application?.processIdentifier) != true {
+            retainedDraftProbe = nil
+        }
         let pasteResult = await deliverText(textToDeliver, method: method, sendKey: sendKey, sessionID: sessionID)
+        if pasteResult.didPostPasteCommand {
+            retainedDraftProbe?.sampleAfterPaste()
+        } else {
+            retainedDraftProbe = nil
+        }
         focusDiagnostics.captureAfterPaste(
             commandPosted: pasteResult.didPostPasteCommand,
             commandProcessID: application?.processIdentifier
@@ -175,7 +199,8 @@ class CursorPaster {
                 processID: application?.processIdentifier,
                 app: AutoLearnAppIdentity(appID: appIdentifier, appName: appName, appVersion: appVersion),
                 commandPosted: pasteResult.didPostPasteCommand,
-                shouldObserve: !sendKey.isEnabled && !IsSecureEventInputEnabled()
+                shouldObserve: !sendKey.isEnabled && !IsSecureEventInputEnabled(),
+                hasRetainedDraftProbe: retainedDraftProbe != nil && !IsSecureEventInputEnabled()
             )
         } else {
             autoLearnGeneration = nil
@@ -189,7 +214,10 @@ class CursorPaster {
             )
         }
 
-        return PasteOutcome(result: pasteResult, autoLearnGeneration: autoLearnGeneration)
+        return PasteOutcome(
+            result: pasteResult, autoLearnGeneration: autoLearnGeneration,
+            retainedDraftProbe: autoLearnGeneration == nil ? nil : retainedDraftProbe
+        )
     }
 
     private static func snapshotClipboard(from pasteboard: NSPasteboard) -> ClipboardSnapshot {
@@ -408,16 +436,17 @@ class CursorPaster {
 
     // MARK: - Send Key
 
-    static func performSendKey(_ key: FinishAndSendKey) {
-        guard key.isEnabled else { return }
-        guard AXIsProcessTrusted() else { return }
+    @discardableResult
+    static func performSendKey(_ key: FinishAndSendKey) -> Bool {
+        guard key.isEnabled else { return false }
+        guard AXIsProcessTrusted() else { return false }
 
         let source = CGEventSource(stateID: .privateState)
         let enterDown = CGEvent(keyboardEventSource: source, virtualKey: 0x24, keyDown: true)
         let enterUp = CGEvent(keyboardEventSource: source, virtualKey: 0x24, keyDown: false)
 
         switch key {
-        case .none: return
+        case .none: return false
         case .enter: break
         case .shiftEnter:
             enterDown?.flags = .maskShift
@@ -429,5 +458,6 @@ class CursorPaster {
 
         enterDown?.post(tap: .cghidEventTap)
         enterUp?.post(tap: .cghidEventTap)
+        return enterDown != nil && enterUp != nil
     }
 }

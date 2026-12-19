@@ -32,6 +32,8 @@ final class AutoLearnSuggestionController: ObservableObject {
     private var panel: NSPanel?
     private var dismissTask: Task<Void, Never>?
     private var dismissedToastSignatures: Set<String> = []
+    private var automaticToastBudget = 0
+    private static let automaticToastLimit = AutoLearnLimits.maximumSuggestionsPerObservation
 
     init(presentsPanel: Bool = true, service: AutoLearnService = .shared) {
         self.presentsPanel = presentsPanel
@@ -58,9 +60,14 @@ final class AutoLearnSuggestionController: ObservableObject {
 
     func update(_ suggestions: [AutoLearnSuggestion]) {
         let previousPresented = presentedSuggestion
+        let previousSignatures = Set(self.suggestions.map(Self.toastSignature(for:)))
+        if suggestions.contains(where: { !previousSignatures.contains(Self.toastSignature(for: $0)) }) {
+            automaticToastBudget = Self.automaticToastLimit
+        }
         self.suggestions = suggestions
 
-        guard let head = suggestions.first else {
+        guard !suggestions.isEmpty else {
+            automaticToastBudget = 0
             hidePanel()
             return
         }
@@ -78,13 +85,20 @@ final class AutoLearnSuggestionController: ObservableObject {
             return
         }
 
-        let headSignature = Self.toastSignature(for: head)
-        if dismissedToastSignatures.contains(headSignature) {
-            hidePanel()
-            return
-        }
+        // A visible candidate might have been removed by the review window.
+        hidePanel()
+        presentNextToastIfAvailable()
+    }
 
-        presentedSuggestionID = head.id
+    private func presentNextToastIfAvailable() {
+        guard presentsPanel, !isApplying, presentedSuggestionID == nil, automaticToastBudget > 0,
+            let next = suggestions.first(where: {
+                !dismissedToastSignatures.contains(Self.toastSignature(for: $0))
+            })
+        else { return }
+
+        automaticToastBudget -= 1
+        presentedSuggestionID = next.id
         errorMessage = nil
         secondsRemaining = Self.dismissalSeconds
         if !isHovering && !isApplying {
@@ -108,11 +122,16 @@ final class AutoLearnSuggestionController: ObservableObject {
     }
 
     func openReviewWindow() {
-        if let current = presentedSuggestion {
-            dismissedToastSignatures.insert(Self.toastSignature(for: current))
-        }
-        hidePanel()
+        silenceExistingToasts()
         MenuBarManager.requestOpenAutoLearnReviewWindow()
+    }
+
+    private func silenceExistingToasts() {
+        // The user chose the list; leave the candidates there without also
+        // offering them in the floating panel until fresh evidence arrives.
+        dismissedToastSignatures.formUnion(suggestions.map(Self.toastSignature(for:)))
+        automaticToastBudget = 0
+        hidePanel()
     }
 
     func resolve(suggestionID: String, action: ResolutionAction) {
@@ -161,6 +180,9 @@ final class AutoLearnSuggestionController: ObservableObject {
                 }
             }
             isApplying = false
+            if presentedSuggestionID == nil {
+                presentNextToastIfAvailable()
+            }
             resizePanel()
             if panel != nil,
                presentedSuggestion != nil,
@@ -168,9 +190,8 @@ final class AutoLearnSuggestionController: ObservableObject {
                !isHovering {
                 if secondsRemaining > 0 {
                     scheduleDismissal(startingFrom: max(1, secondsRemaining))
-                } else if let current = presentedSuggestion {
-                    dismissedToastSignatures.insert(Self.toastSignature(for: current))
-                    hidePanel()
+                } else {
+                    expirePresentedToast()
                 }
             }
         }
@@ -191,7 +212,6 @@ final class AutoLearnSuggestionController: ObservableObject {
         let deadline = clock.now.advanced(by: .seconds(clampedSeconds))
         dismissalDeadline = deadline
         let pinnedID = suggestion.id
-        let signature = Self.toastSignature(for: suggestion)
 
         dismissTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -209,13 +229,22 @@ final class AutoLearnSuggestionController: ObservableObject {
                 self.secondsRemaining = max(0, Int(remaining.seconds) + (remaining.attoseconds > 0 ? 1 : 0))
                 if self.secondsRemaining == 0 {
                     if self.errorMessage == nil {
-                        self.dismissedToastSignatures.insert(signature)
-                        self.hidePanel()
+                        self.expirePresentedToast()
                     }
                     return
                 }
             }
         }
+    }
+
+    private func expirePresentedToast() {
+        if let current = presentedSuggestion {
+            // Use the currently displayed count, which may have changed while
+            // the timer kept running for this same candidate ID.
+            dismissedToastSignatures.insert(Self.toastSignature(for: current))
+        }
+        hidePanel()
+        presentNextToastIfAvailable()
     }
 
     private func hidePanel() {
