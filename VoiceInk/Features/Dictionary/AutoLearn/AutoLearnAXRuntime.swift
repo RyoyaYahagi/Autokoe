@@ -72,6 +72,8 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
         let pastedRange: NSRange
         let pastedText: String
         var snapshotState: SnapshotState
+        var retainedDraft: AutoLearnTextEditDraftProbe.Anchor? = nil
+        var retainedDraftBecameInvalid = false
     }
 
     private let queue = DispatchQueue(label: "com.ryoyayahagi.autokoe.auto-learn.accessibility")
@@ -187,6 +189,39 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
         }
     }
 
+    func captureRetainedDraft(
+        _ witness: AutoLearnTextEditDraftProbe.Witness, returnPostedAt: TimeInterval
+    ) async -> AutoLearnPasteToken? {
+        await perform { [self] in
+            let anchor = witness.anchor
+            func isFresh() -> Bool {
+                AutoLearnRetainedDraftPolicy.isFresh(
+                    observedAt: returnPostedAt, now: ProcessInfo.processInfo.systemUptime,
+                    maxAge: AutoLearnRetainedDraftPolicy.maximumPostReturnAge
+                )
+            }
+            guard session == nil, isFresh(),
+                let reading = anchor.read(requireFocus: true), isFresh(),
+                AutoLearnRetainedDraftPolicy.confirmsReturnRetainedDraft(
+                    expected: witness.expectedText, fieldText: reading.text, selection: reading.selection
+                )
+            else {
+                logger.notice("Auto Learn retained draft not proven after Return")
+                return nil
+            }
+            let token = AutoLearnPasteToken(id: UUID())
+            session = Session(
+                token: token, appElement: anchor.application, targetElement: anchor.field,
+                baselineFieldText: reading.text,
+                pastedRange: NSRange(location: 0, length: witness.expectedText.utf16.count),
+                pastedText: witness.expectedText,
+                snapshotState: SnapshotState(baselineFieldText: reading.text), retainedDraft: anchor
+            )
+            logger.notice("Auto Learn observation armed for retained native draft")
+            return token
+        }
+    }
+
     /// Backspace 長押し等で貼り付け文を全消しした直前の残り接頭辞を、
     /// チャット送信後の空欄と区別して破棄すべきか判定する。
     static func shouldDiscardLastReadableTextOnBlank(
@@ -207,6 +242,17 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
     func refreshSnapshot(token: AutoLearnPasteToken) async -> Bool {
         await perform { [self] in
             guard var active = session, active.token == token else { return false }
+            if let anchor = active.retainedDraft {
+                // No cached recovery or subsequent-line learning on this path.
+                let stillOneDraft = anchor.read(requireFocus: false).map {
+                    AutoLearnRetainedDraftPolicy.remainsOneDraftLine($0.text)
+                } ?? false
+                if !stillOneDraft {
+                    active.retainedDraftBecameInvalid = true
+                    session = active
+                }
+                return !stillOneDraft
+            }
             let value = textReader.textValue(from: active.targetElement)
             let didLockAfterBlank = active.snapshotState.recordObservedFieldText(value?.text)
             session = active
@@ -222,23 +268,39 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
             }
             session = nil
 
-            defer { textReader.restoreWebAccessibility(processID: AXProcessID(active.appElement), appElement: active.appElement) }
-            let finalTextValue = textReader.textValue(from: active.targetElement)
-            guard let resolved = active.snapshotState.resolveFinalFieldText(
-                currentFieldText: finalTextValue?.text
-            ) else {
-                logger.notice("Auto Learn snapshot skipped: target text unreadable")
-                return .skipped("target-text-unreadable")
+            defer {
+                if active.retainedDraft == nil {
+                    textReader.restoreWebAccessibility(processID: AXProcessID(active.appElement), appElement: active.appElement)
+                }
             }
-            if resolved.recoveredFromCache {
-                let finalState = active.snapshotState.isLockedAfterBlank
-                    ? "locked-after-blank"
-                    : (finalTextValue == nil ? "unreadable" : "blank")
-                logger.notice(
-                    "Auto Learn snapshot recovered from the last readable value finalState=\(finalState, privacy: .public)"
-                )
+            let finalFieldText: String
+            if let anchor = active.retainedDraft {
+                guard !active.retainedDraftBecameInvalid,
+                    let observed = anchor.read(requireFocus: false),
+                    AutoLearnRetainedDraftPolicy.remainsOneDraftLine(observed.text)
+                else {
+                    logger.notice("Auto Learn snapshot skipped: retained draft invalidated")
+                    return .skipped("retained-draft-invalidated")
+                }
+                finalFieldText = observed.text
+            } else {
+                let finalTextValue = textReader.textValue(from: active.targetElement)
+                guard let resolved = active.snapshotState.resolveFinalFieldText(
+                    currentFieldText: finalTextValue?.text
+                ) else {
+                    logger.notice("Auto Learn snapshot skipped: target text unreadable")
+                    return .skipped("target-text-unreadable")
+                }
+                if resolved.recoveredFromCache {
+                    let finalState = active.snapshotState.isLockedAfterBlank
+                        ? "locked-after-blank"
+                        : (finalTextValue == nil ? "unreadable" : "blank")
+                    logger.notice(
+                        "Auto Learn snapshot recovered from the last readable value finalState=\(finalState, privacy: .public)"
+                    )
+                }
+                finalFieldText = resolved.text
             }
-            let finalFieldText = resolved.text
             guard finalFieldText.utf16.count <= AccessibilityTextReader.maximumFieldUTF16Length else {
                 logger.notice("Auto Learn snapshot skipped: field too large")
                 return .skipped("field-too-large")
@@ -265,6 +327,7 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
     func targetIsFocused(token: AutoLearnPasteToken) async -> Bool {
         await perform { [self] in
             guard let active = session, active.token == token else { return false }
+            if let anchor = active.retainedDraft { return anchor.isFocused() }
             return focusedElementMatches(active.targetElement, in: active.appElement)
         }
     }
@@ -272,7 +335,7 @@ final class AutoLearnAXRuntime: @unchecked Sendable {
     func discard(token: AutoLearnPasteToken? = nil) async {
         await perform { [self] in
             guard token == nil || session?.token == token else { return }
-            if let active = session {
+            if let active = session, active.retainedDraft == nil {
                 textReader.restoreWebAccessibility(processID: AXProcessID(active.appElement), appElement: active.appElement)
             }
             session = nil

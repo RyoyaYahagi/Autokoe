@@ -4,21 +4,36 @@ import SwiftUI
 struct AutoLearnSuggestionContent: View {
     let originalText: String?
     let correctedText: String
+    var observationCount = 0
+    var remainingCount = 0
     let secondsRemaining: Int
     var dismissalDeadline: ContinuousClock.Instant?
-    var dismissalSeconds = 10
+    var dismissalSeconds = AutoLearnSuggestionController.dismissalSeconds
     var isApplying = false
     var isValid = true
     var errorMessage: String?
     let onApprove: () -> Void
+    let onKeepThisEditOnly: () -> Void
     let onDismiss: () -> Void
+    var onShowAll: (() -> Void)? = nil
+    var onHoverChange: ((Bool) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Learn this correction?")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.primary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .center, spacing: 8) {
+                Text("辞書に登録しますか？")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                if observationCount >= 2 {
+                    Text("\(observationCount)回修正")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.primary.opacity(0.08), in: Capsule())
+                }
+            }
 
             VStack(alignment: .leading, spacing: 5) {
                 if let originalText {
@@ -35,10 +50,10 @@ struct AutoLearnSuggestionContent: View {
 
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if originalText != nil {
-                        Image(systemName: "arrow.turn.down.right")
-                            .font(.system(size: 12, weight: .medium))
+                        Text("→")
+                            .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(.secondary)
-                            .accessibilityLabel("Replace with")
+                            .accessibilityLabel("置換後")
                     }
                     Text(correctedText)
                         .font(.system(size: 18, weight: .semibold))
@@ -47,7 +62,6 @@ struct AutoLearnSuggestionContent: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .textSelection(.enabled)
 
             if let errorMessage {
                 Text(errorMessage)
@@ -57,19 +71,21 @@ struct AutoLearnSuggestionContent: View {
             }
 
             HStack(spacing: 8) {
-                Spacer(minLength: 12)
                 if isApplying {
                     ProgressView()
                         .controlSize(.small)
                 }
+                Spacer(minLength: 4)
                 Button(action: onDismiss) {
-                    Text("Dismiss")
-                        .frame(minWidth: 60)
+                    Text("出さない")
+                }
+                .buttonStyle(.bordered)
+                Button(action: onKeepThisEditOnly) {
+                    Text("今回だけ")
                 }
                 .buttonStyle(.bordered)
                 Button(action: onApprove) {
-                    Text("Add Correction")
-                        .frame(minWidth: 104)
+                    Text("辞書に登録")
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Color.accentColor)
@@ -80,6 +96,19 @@ struct AutoLearnSuggestionContent: View {
             .buttonBorderShape(.capsule)
             .controlSize(.regular)
             .disabled(isApplying)
+
+            if remainingCount > 0, let onShowAll {
+                HStack(spacing: 8) {
+                    Text("ほか \(remainingCount) 件の候補")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("すべて見る", action: onShowAll)
+                        .buttonStyle(.link)
+                        .font(.system(size: 12, weight: .medium))
+                        .disabled(isApplying)
+                }
+            }
         }
         .padding(16)
         .frame(width: 400)
@@ -95,6 +124,9 @@ struct AutoLearnSuggestionContent: View {
             .allowsHitTesting(false)
         }
         .fixedSize(horizontal: false, vertical: true)
+        .onHover { hovering in
+            onHoverChange?(hovering)
+        }
     }
 
     private func originalTerms(_ text: String) -> some View {
@@ -159,7 +191,7 @@ private struct AutoLearnCountdownView: View {
         .transaction { $0.animation = nil }
         .frame(height: 2)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Dismisses automatically")
+        .accessibilityLabel("自動で閉じます")
         .accessibilityValue(Text(Duration.seconds(max(0, secondsRemaining)).formatted(.units(allowed: [.seconds]))))
     }
 

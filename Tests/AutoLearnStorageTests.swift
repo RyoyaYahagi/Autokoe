@@ -19,6 +19,7 @@ struct AutoLearnStorageTests {
         try await testPendingQueueBoundaryAndRepair(in: tempDir)
         try await testProposalStorePersistenceAndDismissal(in: tempDir)
         try await testProposalStoreRepair(in: tempDir)
+        try await testScopedReview(in: tempDir)
     }
 
     static func testPendingQueueLifecycle(in root: URL) async throws {
@@ -180,5 +181,189 @@ struct AutoLearnStorageTests {
             "repaired proposal store must report healthy")
         require(try await store.all().isEmpty, "repaired proposal store must load empty")
         print("PASS AutoLearnReviewProposalStore corrupt-file detection and repair")
+    }
+    @MainActor
+    static func testScopedReview(in root: URL) async throws {
+        let proposals = root.appendingPathComponent("global-proposals.json")
+        let store = AutoLearnReviewProposalStore(fileURL: proposals)
+        let token1 = UUID()
+        let token2 = UUID()
+        let common = "GitHub"
+        func observe(_ source: String, _ target: String, _ observation: UUID, threshold: Int = 2) async throws {
+            let candidate = AutoLearnReviewCandidate(candidateID: UUID(), originalText: source,
+                correctedText: target, observationID: observation)
+            let decision = AutoLearnReviewDecision(candidateID: candidate.candidateID,
+                learningAction: .addReplacementOnly, incorrectTextToReplace: source,
+                correctedVocabularyTerm: target)
+            let existing = try await store.countedSuggestions()
+            _ = try await store.update(decisions: [decision], candidates: [candidate],
+                minimumCorrections: threshold, eligibleDecisions: existing + [decision])
+        }
+
+        // Different source terms and replay of the same observation do not reach threshold.
+        try await observe("ギットハブ", common, token1)
+        try await observe("ギツトハブ", common, token2)
+        try await observe("ギットハブ", common, token1)
+        require(try await store.all().isEmpty, "different source and retry must not reach threshold")
+
+        // Second distinct recording for the same pair promotes exactly one row.
+        try await observe("ギットハブ", common, token2)
+        let promoted = try await store.all()
+        require(promoted.count == 1 && promoted[0].observationCount == 2,
+            "two different dictations for same pair promote exactly one row")
+
+        let file = root.appendingPathComponent("test-approved-rules.json")
+        let rules = AutoLearnApprovedRuleStore(fileURL: file)
+        require(try rules.list().isEmpty, "observation/review must not auto-approve")
+
+        // "今回だけ" consumes current proposal without registering a rule or blocking future counts.
+        try await store.removeApprovedSuggestion(promoted[0])
+        require(try await store.all().isEmpty, "once removes current review row")
+        require(try rules.list().isEmpty, "once must not persist a rule")
+        try await observe("ギットハブ", common, UUID(), threshold: 1)
+        let reappeared = try await store.all().filter { $0.originals.first?.text == "ギットハブ" }
+        require(reappeared.count == 1, "once must not block future re-observation")
+
+        // Dismiss blocks the pair globally without affecting different source pairs.
+        try await store.dismiss(reappeared[0])
+        try await observe("ギットハブ", common, UUID(), threshold: 1)
+        require(try await store.all().filter { $0.originals.first?.text == "ギットハブ" }.isEmpty,
+            "dismissal blocks the pair globally")
+        require(try await store.all().contains { $0.originals.first?.text == "ギツトハブ" },
+            "dismissal must not suppress a different source pair")
+
+        // Explicit approval applies globally, respects manual dictionary precedence, avoids cascades, rejects cycles, and supports undo.
+        require(try rules.approve(source: "repo", destination: "GitHub"),
+            "explicit approval creates global entry")
+        require(try rules.applying(to: "repo repository REPO") == "GitHub repository GitHub",
+            "non-cascading matching and ASCII word boundaries")
+        require(try rules.applying(to: "repo", excludingSourceKeys: ["repo"]) == "repo",
+            "manual dictionary takes precedence over approved AutoLearn rule")
+        require(try rules.approve(source: "GitHub", destination: "Hub"),
+            "second non-cyclic entry")
+        require(try rules.applying(to: "repo GitHub") == "GitHub Hub",
+            "approved replacements do not feed subsequent replacements")
+        do {
+            _ = try rules.approve(source: "Hub", destination: "repo")
+            require(false, "rule cycles must be rejected")
+        } catch AutoLearnApprovedRuleStore.StoreError.invalidRule {}
+        require(try rules.approve(source: "repo", destination: "Source"),
+            "later explicit approval may update its pair")
+        let reopened = AutoLearnApprovedRuleStore(fileURL: file)
+        require(try reopened.applying(to: "repo") == "Source",
+            "approved rule persists on restart")
+        require(try reopened.undoLatest()?.destination == "Source", "undo persists on restart")
+        require(try reopened.applying(to: "repo GitHub") == "GitHub Hub",
+            "undo restores previous pair and preserves unrelated rule")
+
+        // Legacy app-split counts merge by Set<UUID> union without double-counting same observationID.
+        let legacyProposals = root.appendingPathComponent("legacy-scoped-proposals.json")
+        let obsA = UUID()
+        let obsB = UUID()
+        let legacyProposalsJSON = """
+        {
+          "corrections": [
+            {
+              "count": 1,
+              "originals": [
+                {
+                  "candidateID": "\(UUID().uuidString)",
+                  "id": "\(UUID().uuidString)",
+                  "inputScope": { "bundleID": "org.example.notes", "name": "Notes" },
+                  "pairObservations": ["\(obsA.uuidString)"],
+                  "text": "ギットハブ"
+                },
+                {
+                  "candidateID": "\(UUID().uuidString)",
+                  "id": "\(UUID().uuidString)",
+                  "inputScope": { "bundleID": "org.example.mail", "name": "Mail" },
+                  "pairObservations": ["\(obsA.uuidString)", "\(obsB.uuidString)"],
+                  "text": "ギットハブ"
+                }
+              ],
+              "replacementText": "GitHub"
+            }
+          ]
+        }
+        """
+        try Data(legacyProposalsJSON.utf8).write(to: legacyProposals)
+        let migratedProposals = AutoLearnReviewProposalStore(
+            fileURL: legacyProposals,
+            dismissedPairsFileURL: root.appendingPathComponent("legacy-dismissed.json")
+        )
+        let counted = try await migratedProposals.countedSuggestions()
+        require(counted.count == 1, "legacy app-split counts must merge into one pair")
+        _ = try await migratedProposals.update(decisions: [], candidates: [],
+            minimumCorrections: 2, eligibleDecisions: counted)
+        let mergedSuggestions = try await migratedProposals.all()
+        require(mergedSuggestions.count == 1 && mergedSuggestions[0].observationCount == 2,
+            "merged legacy pair observations deduplicate shared observationID and promote at threshold")
+
+        // Legacy app-scoped rules migrate safely to global rules with backup, conflict resolution, and cycle guard.
+        let legacyRulesURL = root.appendingPathComponent("legacy-scoped-rules-v1.json")
+        let migratedRulesURL = root.appendingPathComponent("migrated-approved-rules-v1.json")
+        let idOld = UUID()
+        let idNew = UUID()
+        let idCycle = UUID()
+        let legacyRulesJSON = """
+        {
+          "edits": [
+            {
+              "after": {
+                "destination": "OldDest",
+                "id": "\(idOld.uuidString)",
+                "scope": { "bundleID": "org.example.notes", "name": "Notes" },
+                "source": "alpha"
+              }
+            },
+            {
+              "after": {
+                "destination": "NewDest",
+                "id": "\(idNew.uuidString)",
+                "scope": { "bundleID": "org.example.mail", "name": "Mail" },
+                "source": "alpha"
+              }
+            }
+          ],
+          "rules": [
+            {
+              "destination": "OldDest",
+              "id": "\(idOld.uuidString)",
+              "scope": { "bundleID": "org.example.notes", "name": "Notes" },
+              "source": "alpha"
+            },
+            {
+              "destination": "NewDest",
+              "id": "\(idNew.uuidString)",
+              "scope": { "bundleID": "org.example.mail", "name": "Mail" },
+              "source": "alpha"
+            },
+            {
+              "destination": "alpha",
+              "id": "\(idCycle.uuidString)",
+              "scope": { "bundleID": "org.example.chat", "name": "Chat" },
+              "source": "NewDest"
+            }
+          ]
+        }
+        """
+        try Data(legacyRulesJSON.utf8).write(to: legacyRulesURL)
+        let migratedStore = AutoLearnApprovedRuleStore(fileURL: migratedRulesURL, legacyScopedFileURL: legacyRulesURL)
+        require(try migratedStore.applying(to: "alpha NewDest") == "NewDest NewDest",
+            "latest conflicting scoped rule wins and cross-app cycle is skipped")
+        require(FileManager.default.fileExists(atPath: legacyRulesURL.appendingPathExtension("pre-global-scope.backup").path),
+            "legacy scoped rules must be backed up before migration")
+        require(try migratedStore.undoLatest()?.destination == "NewDest",
+            "migrated edit history remains undoable")
+
+        // Corrupt file must never be overwritten silently.
+        try Data("{malformed".utf8).write(to: file)
+        let unreadable = AutoLearnApprovedRuleStore(fileURL: file)
+        do {
+            _ = try unreadable.approve(source: "repo", destination: "Source")
+            require(false, "corrupt file must never be overwritten silently")
+        } catch AutoLearnApprovedRuleStore.StoreError.incompatibleData {}
+        require(try String(contentsOf: file, encoding: .utf8) == "{malformed", "keep recovery material")
+        print("PASS AutoLearn pair-only counting, legacy migration, consent, once, global apply, undo and corrupt storage")
     }
 }

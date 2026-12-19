@@ -45,3 +45,25 @@ enum ScreenContextPrivacyGuard {
         return false
     }
 }
+
+enum ScreenContextOCRPolicy {
+    static let preferredLanguages: [String] = ["ja-JP", "en-US"]
+    static let minimumImageDimension = 1
+
+    /// Filters preferred recognition languages against Vision's supported list for the chosen level.
+    /// Returns `nil` when no preferred language is supported so Vision keeps its own valid default
+    /// instead of receiving an empty or unsupported `recognitionLanguages` array.
+    static func resolveLanguages(
+        preferred: [String] = preferredLanguages,
+        supported: [String]
+    ) -> [String]? {
+        guard !supported.isEmpty else { return nil }
+        let supportedSet = Set(supported)
+        let filtered = preferred.filter { supportedSet.contains($0) }
+        return filtered.isEmpty ? nil : filtered
+    }
+
+    static func isValidImageSize(width: Int, height: Int) -> Bool {
+        width >= minimumImageDimension && height >= minimumImageDimension
+    }
+}

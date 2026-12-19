@@ -42,58 +42,66 @@ final class WordReplacementService {
             return text
         }
 
-        guard !replacements.isEmpty else {
-            logger.debug("Word replacement skipped: no enabled rules")
-            return text
-        }
-
-        logger.debug(
-            "Starting word replacement with \(replacements.count, privacy: .public) enabled rule(s)"
-        )
-
         var modifiedText = text
+        var manualSourceKeys = Set<String>()
 
-        let rules = preparedRules(from: replacements)
+        if !replacements.isEmpty {
+            logger.debug(
+                "Starting word replacement with \(replacements.count, privacy: .public) enabled rule(s)"
+            )
 
-        logger.debug(
-            "Prepared \(rules.count, privacy: .public) replacement variant(s)"
-        )
+            let rules = preparedRules(from: replacements)
+            manualSourceKeys = Set(rules.map { WordReplacementVariants.key(for: $0.original) })
 
-        var matchedRuleCount = 0
-        for rule in rules {
-            let original = rule.original
-            let replacementText = rule.replacement
+            logger.debug(
+                "Prepared \(rules.count, privacy: .public) replacement variant(s)"
+            )
 
-            if let regex = rule.regex {
-                let range = NSRange(modifiedText.startIndex..., in: modifiedText)
-                guard regex.firstMatch(in: modifiedText, options: [], range: range) != nil else { continue }
+            var matchedRuleCount = 0
+            for rule in rules {
+                let original = rule.original
+                let replacementText = rule.replacement
 
-                logger.debug(
-                    "Applying boundary-aware word replacement \(original, privacy: .private) -> \(replacementText, privacy: .private)"
-                )
-                modifiedText = regex.stringByReplacingMatches(
-                    in: modifiedText,
-                    options: [],
-                    range: range,
-                    withTemplate: rule.escapedTemplate
-                )
-                matchedRuleCount += 1
-            } else {
-                let replacedText = modifiedText.replacingOccurrences(
-                    of: original, with: replacementText, options: .caseInsensitive)
-                guard replacedText != modifiedText else { continue }
+                if let regex = rule.regex {
+                    let range = NSRange(modifiedText.startIndex..., in: modifiedText)
+                    guard regex.firstMatch(in: modifiedText, options: [], range: range) != nil else { continue }
 
-                logger.debug(
-                    "Applying substring word replacement \(original, privacy: .private) -> \(replacementText, privacy: .private)"
-                )
-                modifiedText = replacedText
-                matchedRuleCount += 1
+                    logger.debug(
+                        "Applying boundary-aware word replacement \(original, privacy: .private) -> \(replacementText, privacy: .private)"
+                    )
+                    modifiedText = regex.stringByReplacingMatches(
+                        in: modifiedText,
+                        options: [],
+                        range: range,
+                        withTemplate: rule.escapedTemplate
+                    )
+                    matchedRuleCount += 1
+                } else {
+                    let replacedText = modifiedText.replacingOccurrences(
+                        of: original, with: replacementText, options: .caseInsensitive)
+                    guard replacedText != modifiedText else { continue }
+
+                    logger.debug(
+                        "Applying substring word replacement \(original, privacy: .private) -> \(replacementText, privacy: .private)"
+                    )
+                    modifiedText = replacedText
+                    matchedRuleCount += 1
+                }
             }
+
+            logger.debug(
+                "Finished word replacement: \(matchedRuleCount, privacy: .public) rule(s) matched; output changed=\(modifiedText != text, privacy: .public)"
+            )
         }
 
-        logger.debug(
-            "Finished word replacement: \(matchedRuleCount, privacy: .public) rule(s) matched; output changed=\(modifiedText != text, privacy: .public)"
-        )
+        if AutoLearnSettings.appliesApprovedRules,
+            let learnedText = try? AutoLearnApprovedRuleStore.shared.applying(
+                to: modifiedText,
+                excludingSourceKeys: manualSourceKeys
+            )
+        {
+            modifiedText = learnedText
+        }
 
         return modifiedText
     }

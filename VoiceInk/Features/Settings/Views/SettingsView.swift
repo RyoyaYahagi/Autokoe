@@ -121,6 +121,8 @@ struct SettingsView: View {
 
             Section("General") {
                 Toggle("Hide Dock Icon", isOn: $menuBarManager.isMenuBarOnly)
+                Text("Keep Autokoe in the menu bar and hide its Dock icon when all windows are closed.")
+                    .settingsDescription()
 
                 Toggle(
                     String(localized: "Launch at Login"),
@@ -169,6 +171,8 @@ struct SettingsView: View {
                     }
                 }
             }
+
+            FillerWordsSettingsSection()
         }
         .formStyle(.grouped)
     }

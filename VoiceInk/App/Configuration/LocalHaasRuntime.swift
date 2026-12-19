@@ -24,7 +24,7 @@ final class LocalHaasRuntime: ObservableObject {
         session: URLSession = .shared,
         warmGracePeriod: Duration = LocalHaasWorker.defaultWarmGracePeriod
     ) {
-        self.runtimeURL = runtimeURL ?? Bundle.main.resourceURL!.appendingPathComponent("LocalHaas")
+        self.runtimeURL = runtimeURL ?? (Bundle.main.resourceURL ?? Bundle.main.bundleURL).appendingPathComponent("LocalHaas")
         self.modelsURL = modelsURL ?? AppDirectories.data
             .appendingPathComponent("LocalHaas/Models-v1")
         let manifest = try? Data(contentsOf: self.runtimeURL.appendingPathComponent("models.json"))

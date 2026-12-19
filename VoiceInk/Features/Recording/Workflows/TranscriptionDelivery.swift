@@ -45,7 +45,17 @@ final class TranscriptionDelivery {
 
             if sendKey.isEnabled && pasteOutcome.result.didPostPasteCommand {
                 try? await Task.sleep(nanoseconds: 150_000_000)
-                CursorPaster.performSendKey(sendKey)
+                // Taking AX evidence is nonblocking and never changes the send.
+                let witness = pasteOutcome.retainedDraftProbe?.consumeBeforeReturn(
+                    frontmostProcessID: NSWorkspace.shared.frontmostApplication?.processIdentifier
+                )
+                let sentReturn = CursorPaster.performSendKey(sendKey)
+                let returnPostedAt = ProcessInfo.processInfo.systemUptime
+                if sentReturn, !Task.isCancelled, let witness, let generation = pasteOutcome.autoLearnGeneration {
+                    await AutoLearnService.shared.observeRetainedDraftAfterReturn(
+                        witness, generation: generation, returnPostedAt: returnPostedAt
+                    )
+                }
             }
         }
     }

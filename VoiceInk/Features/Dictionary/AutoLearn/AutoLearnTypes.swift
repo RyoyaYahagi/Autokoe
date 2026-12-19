@@ -212,12 +212,14 @@ struct AutoLearnSuggestion: Identifiable, Equatable, Sendable {
         let text: String
         var originalContext: String? = nil
         var correctedContext: String? = nil
-        }
+    }
 
     let replacementText: String
     let originals: [Original]
 
-    var id: String { replacementText }
+    var observationCount: Int = 0
+
+    var id: String { originals.first?.id.uuidString ?? replacementText }
     var originalIDs: Set<UUID> { Set(originals.map(\.id)) }
 
     var isValid: Bool {

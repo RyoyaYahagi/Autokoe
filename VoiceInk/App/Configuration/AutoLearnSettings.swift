@@ -4,6 +4,15 @@ enum AutoLearnSettings {
     static let isEnabledKey = "IsAutoLearnDictionaryEnabled"
     static let minimumCorrectionsKey = "AutoLearnDictionaryMinimumCorrections"
     static let defaultMinimumCorrections = 2
+    static let applyApprovedRulesKey = "AutoLearnApplyApprovedRules"
+    static let legacyApplyScopedRulesKey = "AutoLearnApplyApprovedInputAppRules"
+
+    static var appliesApprovedRules: Bool {
+        if let value = UserDefaults.standard.object(forKey: applyApprovedRulesKey) as? Bool {
+            return value
+        }
+        return UserDefaults.standard.object(forKey: legacyApplyScopedRulesKey) as? Bool ?? true
+    }
     static let hasFailureKey = "AutoLearnDictionaryHasFailure"
     static let failureMessageKey = "AutoLearnDictionaryFailureMessage"
     static let dataHealthFailureKey = "AutoLearnDictionaryIsDataHealthFailure"

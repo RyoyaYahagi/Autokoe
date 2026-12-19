@@ -1,3 +1,5 @@
+import AppKit
+import Combine
 import SwiftUI
 
 struct MenuBarView: View {
@@ -11,6 +13,8 @@ struct MenuBarView: View {
     @ObservedObject private var launchAtLoginManager = LaunchAtLoginManager.shared
     @ObservedObject var audioDeviceManager = AudioDeviceManager.shared
     @AppStorage(OnboardingSettings.completedV2Key) private var hasCompletedOnboardingV2 = false
+    @State private var captureState: RecordingState = .idle
+    @State private var pendingSuggestionCount = 0
 
     var body: some View {
         VStack {
@@ -19,6 +23,10 @@ struct MenuBarView: View {
             } else {
                 onboardingMenu
             }
+        }
+        .onReceive(engine.$recordingState.removeDuplicates()) { captureState = $0 }
+        .onReceive(AutoLearnSuggestionController.shared.$suggestions.map(\.count).removeDuplicates()) {
+            pendingSuggestionCount = $0
         }
     }
 
@@ -38,8 +46,18 @@ struct MenuBarView: View {
 
     private var completedOnboardingMenu: some View {
         Group {
-            Button("Toggle Recorder") {
+            Button(captureState == .recording ? "録音を停止" : "録音を開始") {
                 recorderUIManager.handleToggleRecorderPanelNotification()
+            }
+            .disabled(captureState != .idle && captureState != .recording)
+            if captureState != .idle {
+                Button(captureState.isActiveRecordingSession ? "録音を取り消す" : "処理を取り消す") {
+                    Task { @MainActor in await recorderUIManager.cancelRecording() }
+                }
+            }
+            Button(pendingSuggestionCount > 0 ? "学習候補（\(pendingSuggestionCount)件）…" : "学習候補…") {
+                menuBarManager.activateForPresentedWindow()
+                openWindow(id: AutoLearnReviewWindow.windowID)
             }
 
             Divider()
@@ -83,8 +101,18 @@ struct MenuBarView: View {
             }
             .keyboardShortcut("c", modifiers: [.command, .shift])
 
+            Button("履歴…") {
+                mainWindowNavigation.navigate(to: .history)
+                showMainWindow()
+            }
+
+            Button("辞書…") {
+                mainWindowNavigation.navigate(to: .dictionary)
+                showMainWindow()
+            }
+
             Button("Quick History") {
-                menuBarManager.openQuickHistory()
+                menuBarManager.openQuickHistory(engine: engine)
             }
             .keyboardShortcut("h", modifiers: [.command, .shift])
 

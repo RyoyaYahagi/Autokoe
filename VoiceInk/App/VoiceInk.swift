@@ -14,6 +14,7 @@ struct VoiceInkApp: App {
     @StateObject private var recorderUIManager: RecorderUIManager
     @StateObject private var recordingShortcutManager: RecordingShortcutManager
     @StateObject private var menuBarManager: MenuBarManager
+    @StateObject private var menuBarIconState: MenuBarIconState
     @StateObject private var mainWindowNavigation = MainWindowNavigation.shared
     @StateObject private var settingsNavigation = SettingsNavigation.shared
     @AppStorage(OnboardingSettings.completedV2Key) private var hasCompletedOnboardingV2 = false
@@ -110,7 +111,10 @@ struct VoiceInkApp: App {
 
         let menuBarManager = MenuBarManager()
         _menuBarManager = StateObject(wrappedValue: menuBarManager)
-        menuBarManager.configure(engine: engine)
+
+        let menuBarIconState = MenuBarIconState()
+        menuBarIconState.configure(engine: engine)
+        _menuBarIconState = StateObject(wrappedValue: menuBarIconState)
 
         let prewarmService = ModelPrewarmService(
             transcriptionModelManager: transcriptionModelManager,
@@ -259,6 +263,7 @@ struct VoiceInkApp: App {
                             })
                 }
             }
+            .background(MainWindowRequestBridge(menuBarManager: menuBarManager))
         }
         .windowToolbarStyle(.unified)
         .defaultSize(width: AppWindowLayout.width, height: AppWindowLayout.minimumHeight)
@@ -266,6 +271,11 @@ struct VoiceInkApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
         }
+
+        Window("学習候補", id: AutoLearnReviewWindow.windowID) {
+            AutoLearnReviewWindow()
+        }
+        .defaultSize(width: 700, height: 490)
 
         Settings {
             SettingsView()
@@ -287,15 +297,8 @@ struct VoiceInkApp: App {
             .environmentObject(menuBarManager)
             .environmentObject(recordingShortcutManager)
         } label: {
-            let image: NSImage = {
-                let ratio = $0.size.height / $0.size.width
-                $0.size.height = 22
-                $0.size.width = 22 / ratio
-                return $0
-            }(NSImage(named: "menuBarIcon")!)
-
-            Image(nsImage: image)
-                .background(MainWindowRequestBridge(menuBarManager: menuBarManager))
+            Image(nsImage: menuBarIconState.statusBarImage)
+                .accessibilityLabel(menuBarIconState.statusBarAccessibilityLabel)
         }
         .menuBarExtraStyle(.menu)
 
@@ -353,6 +356,10 @@ private struct MainWindowRequestBridge: View {
             .onReceive(NotificationCenter.default.publisher(for: .openSettingsRequested)) { _ in
                 menuBarManager.activateForPresentedWindow()
                 openSettings()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .openAutoLearnReviewWindow)) { _ in
+                menuBarManager.activateForPresentedWindow()
+                openWindow(id: AutoLearnReviewWindow.windowID)
             }
     }
 }

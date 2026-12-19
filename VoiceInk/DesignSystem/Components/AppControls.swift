@@ -53,17 +53,20 @@ enum AppActionButtonKind: Equatable {
 
 struct AppActionButton: View {
     let title: LocalizedStringKey
+    var systemImage: String?
     var kind: AppActionButtonKind = .secondary
     var minWidth: CGFloat?
     let action: () -> Void
 
     init(
         _ title: LocalizedStringKey,
+        systemImage: String? = nil,
         kind: AppActionButtonKind = .secondary,
         minWidth: CGFloat? = nil,
         action: @escaping () -> Void
     ) {
         self.title = title
+        self.systemImage = systemImage
         self.kind = kind
         self.minWidth = minWidth
         self.action = action
@@ -71,8 +74,16 @@ struct AppActionButton: View {
 
     var body: some View {
         Button(role: kind == .destructive ? .destructive : nil, action: action) {
-            Text(title)
-                .frame(minWidth: minWidth)
+            HStack(spacing: 6) {
+                if let systemImage {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                Text(title)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .frame(minWidth: minWidth)
         }
         .buttonStyle(AppActionButtonStyle(kind: kind))
     }

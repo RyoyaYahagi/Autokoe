@@ -28,47 +28,57 @@ struct TranscriptionOutputFilter {
         }
     }
 
-    private static let tagBlockRegex = try? NSRegularExpression(
-        pattern: #"<([A-Za-z][A-Za-z0-9:_-]*)[^>]*>[\s\S]*?</\1>"#
+    private static let nonSpeech = #"(?:雑音|ノイズ|無音|咳|拍手|笑い|noise|silence|cough|applause|laughter)"#
+    // A bracket is not evidence of hallucination. Keep real notes, code/URLs,
+    // markup, and quoted marker names. Strip only known standalone noise tags.
+    private static let nonSpeechMarkerRegex = try? NSRegularExpression(
+        pattern: #"(?<![\w\x60"'「『“‘])(?:\[[ \t]*"# + nonSpeech + #"[ \t]*\]|\([ \t]*"#
+            + nonSpeech + #"[ \t]*\)|<[ \t]*"# + nonSpeech + #"[ \t]*/?>)(?![\w\x60"'」』”’])"#,
+        options: .caseInsensitive
     )
-    private static let hallucinationRegexes: [NSRegularExpression] = [
-        #"\[.*?\]"#,  // []
-        #"\(.*?\)"#,  // ()
-        #"\{.*?\}"#,  // {}
-    ].compactMap { try? NSRegularExpression(pattern: $0) }
     private static let horizontalWhitespaceRegex = try? NSRegularExpression(pattern: #"[ \t]{2,}"#)
     private static let fillerPlanCache = FillerPlanCache()
 
-    static func filter(_ text: String, language: String? = nil) -> String {
+    static func filter(
+        _ text: String,
+        language: String? = nil,
+        isFillerRemovalEnabled: Bool? = nil,
+        fillerWords: [String]? = nil
+    ) -> String {
         var filteredText = text
 
-        // Remove <TAG>...</TAG> blocks
-        if let regex = tagBlockRegex {
-            let range = NSRange(filteredText.startIndex..., in: filteredText)
-            filteredText = regex.stringByReplacingMatches(in: filteredText, options: [], range: range, withTemplate: "")
-        }
-
-        // Remove bracketed hallucinations
-        for regex in hallucinationRegexes {
+        if let regex = nonSpeechMarkerRegex {
             let range = NSRange(filteredText.startIndex..., in: filteredText)
             filteredText = regex.stringByReplacingMatches(
                 in: filteredText, options: [], range: range, withTemplate: "")
         }
 
-        let fillers = FillerWordManager.shared.fillerWords
-        let plan = fillerPlanCache.plan(for: fillers) { buildFillerPlan(for: $0) }
-        for regex in plan.nonSpacedRegexes {
-            filteredText = regex.stringByReplacingMatches(
-                in: filteredText,
-                range: NSRange(filteredText.startIndex..., in: filteredText),
-                withTemplate: ""
+        let resolvedIsEnabled: Bool
+        let resolvedFillers: [String]
+        if let isFillerRemovalEnabled, let fillerWords {
+            resolvedIsEnabled = isFillerRemovalEnabled
+            resolvedFillers = fillerWords
+        } else {
+            let config = FillerWordManager.shared.currentConfiguration()
+            resolvedIsEnabled = isFillerRemovalEnabled ?? config.isEnabled
+            resolvedFillers = fillerWords ?? config.words
+        }
+
+        if resolvedIsEnabled, !resolvedFillers.isEmpty {
+            let plan = fillerPlanCache.plan(for: resolvedFillers) { buildFillerPlan(for: $0) }
+            for regex in plan.nonSpacedRegexes {
+                filteredText = regex.stringByReplacingMatches(
+                    in: filteredText,
+                    range: NSRange(filteredText.startIndex..., in: filteredText),
+                    withTemplate: ""
+                )
+            }
+            filteredText = FillerWordCleanup.remove(
+                from: filteredText,
+                fillerRegexes: plan.spacedRegexes,
+                language: language
             )
         }
-        filteredText = FillerWordCleanup.remove(
-            from: filteredText,
-            fillerRegexes: plan.spacedRegexes,
-            language: language
-        )
 
         // Normalize horizontal whitespace without flattening paragraphs or lists.
         if let regex = horizontalWhitespaceRegex {
@@ -117,21 +127,17 @@ struct TranscriptionOutputFilter {
     /// 読点の付かない語中の文字列を消さない。
     private static func fillerPattern(for fillerWord: String) -> String? {
         let trimmed = fillerWord.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
+        guard !trimmed.isEmpty, !usesWordBoundaries(for: trimmed) else { return nil }
         let escaped = NSRegularExpression.escapedPattern(for: trimmed)
 
-        guard usesWordBoundaries(for: trimmed) else {
-            if trimmed.count == 1 {
-                // 1文字フィラー（「ま」等）は「いま、」「そのまま、」「ひま、」の語尾誤爆を防ぐため、
-                // 左境界（文頭・句読点・括弧等）かつ直後の読点 [、,，] を必須にする。
-                return "(?:^|(?<=[\(leadingBoundaryCharacters)]))(?:(?:\(escaped))[、,，])"
-            }
-            // 2文字以上の非空白区切りフィラーも左境界を必須にしつつ、
-            // 「…ここまで、えーと」のように直前読点＋文末フィラーをまとめて消す挙動を維持する。
-            return "(?:^|(?<=[\(leadingBoundaryCharacters)]))(?:\(escaped))[、,，]|(?:[、,，]|(?:^|(?<=[\(leadingBoundaryCharacters)])))(?:\(escaped))(?=[\(delimiterCharacters)]|$)"
+        if trimmed.count == 1 {
+            // 1文字フィラー（「ま」等）は「いま、」「そのまま、」「ひま、」の語尾誤爆を防ぐため、
+            // 左境界（文頭・句読点・括弧等）かつ直後の読点 [、,，] を必須にする。
+            return "(?:^|(?<=[\(leadingBoundaryCharacters)]))(?:(?:\(escaped))[、,，])"
         }
-
-        return "\\b\(escaped)\\b[,.]?"
+        // 2文字以上の非空白区切りフィラーも左境界を必須にしつつ、
+        // 「…ここまで、えーと」のように直前読点＋文末フィラーをまとめて消す挙動を維持する。
+        return "(?:^|(?<=[\(leadingBoundaryCharacters)]))(?:\(escaped))[、,，]|(?:[、,，]|(?:^|(?<=[\(leadingBoundaryCharacters)])))(?:\(escaped))(?=[\(delimiterCharacters)]|$)"
     }
 
     /// 空白で語を区切らない言語で、フィラーの直前に置かれたときに左境界として許可する文字。
@@ -190,6 +196,9 @@ private enum FillerWordCleanup {
                 let start = offsets[range.location]
                 let end = offsets[NSMaxRange(range)]
                 guard start >= 0, end > start, !protected[start..<end].contains(true) else { return }
+                // Ambiguous filler/measurement abbreviations can be in an
+                // existing user's list. Keep units after a number (e.g. 20 mm).
+                if isMeasurementUnit(in: characters, from: start, to: end) { return }
                 // Preserve a literal quoted word, such as: The word is "um".
                 if start > 0, end < characters.count,
                     openingQuotes.contains(characters[start - 1]), closingQuotes.contains(characters[end]) { return }
@@ -283,6 +292,16 @@ private enum FillerWordCleanup {
             index = end
         }
         return String(output)
+    }
+
+    private static func isMeasurementUnit(in text: [Character], from start: Int, to end: Int) -> Bool {
+        guard end - start == 2, ["mm", "mh", "hm"].contains(String(text[start..<end]).lowercased())
+        else { return false }
+        var position = start
+        while position > 0, text[position - 1].isWhitespace, !text[position - 1].isNewline {
+            position -= 1
+        }
+        return position > 0 && text[position - 1].isNumber
     }
 
     private static func canCapitalize(at index: Int, in characters: [Character], protected: [Bool]) -> Bool {

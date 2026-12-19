@@ -39,43 +39,73 @@ struct FillerWordChip: View {
 }
 
 struct FillerWordsSettingsSection: View {
-    @StateObject private var fillerWordManager = FillerWordManager.shared
+    @ObservedObject private var fillerWordManager = FillerWordManager.shared
     @State private var newWord = ""
     @State private var isShowingAddWord = false
+    @State private var isWordListExpanded = false
     @State private var errorMessage: String?
+    @FocusState private var isNewWordFieldFocused: Bool
 
     var body: some View {
         Section {
-            if !fillerWordManager.fillerWords.isEmpty {
-                FlowLayout(spacing: 6) {
-                    ForEach(fillerWordManager.fillerWords, id: \.self) { word in
-                        FillerWordChip(word: word) {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                fillerWordManager.removeWord(word)
+            Toggle("Remove Filler Words", isOn: $fillerWordManager.isEnabled)
+
+            Text("Turning this off keeps your word list intact and leaves filler words in transcriptions.")
+                .settingsDescription()
+
+            DisclosureGroup(isExpanded: $isWordListExpanded) {
+                if fillerWordManager.fillerWords.isEmpty {
+                    Text("No filler words configured. Add words or reset to defaults.")
+                        .settingsDescription()
+                        .padding(.vertical, 4)
+                } else {
+                    FlowLayout(spacing: 6) {
+                        ForEach(fillerWordManager.fillerWords, id: \.self) { word in
+                            FillerWordChip(word: word) {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    fillerWordManager.removeWord(word)
+                                }
                             }
                         }
                     }
+                    .padding(.vertical, 4)
+                }
+
+                HStack {
+                    Button("Reset to Defaults") {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            fillerWordManager.resetToDefaults()
+                        }
+                    }
+                    .disabled(fillerWordManager.fillerWords == FillerWordManager.defaultFillerWords)
+
+                    Spacer()
+
+                    AddIconButton(helpText: "Add filler word") {
+                        newWord = ""
+                        errorMessage = nil
+                        isShowingAddWord = true
+                    }
+                    .popover(isPresented: $isShowingAddWord, arrowEdge: .top) {
+                        addWordPopover
+                    }
+                }
+                .padding(.top, 4)
+            } label: {
+                HStack {
+                    Text("Configured Filler Words")
+                    Spacer()
+                    Text("\(fillerWordManager.fillerWords.count)")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
                 }
             }
         } header: {
-            HStack {
-                HStack(spacing: 4) {
-                    Text("Remove Filler Words")
-                    InfoTip(
-                        "Automatically remove configured filler words like 'uh', 'um', or 'hmm' from transcriptions. If no filler words are configured, this cleanup is skipped."
-                    )
-                }
-
-                Spacer()
-
-                AddIconButton(helpText: "Add filler word") {
-                    newWord = ""
-                    errorMessage = nil
-                    isShowingAddWord = true
-                }
-                .popover(isPresented: $isShowingAddWord, arrowEdge: .top) {
-                    addWordPopover
-                }
+            HStack(spacing: 4) {
+                Text("Remove Filler Words")
+                InfoTip(
+                    "Automatically remove configured filler words like 'uh', 'um', or 'hmm' from transcriptions. If no filler words are configured, this cleanup is skipped."
+                )
             }
         }
     }
@@ -87,7 +117,9 @@ struct FillerWordsSettingsSection: View {
 
             TextField("Filler word", text: $newWord)
                 .textFieldStyle(.roundedBorder)
+                .focused($isNewWordFieldFocused)
                 .onSubmit { addWord() }
+                .onAppear { isNewWordFieldFocused = true }
 
             if let errorMessage {
                 Text(errorMessage)

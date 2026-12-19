@@ -17,7 +17,8 @@ class ScreenContextLatencyAndDoublePasteContractTests(unittest.TestCase):
         self.assertRegex(
             source,
             r"resolveScreenContextSnapshot\(timeoutNanoseconds:\s*200_000_000\)\s*"
-            r"guard\s+recordedFile\s*==\s*audioURL,\s*!shouldCancelRecording\s+else",
+            r"guard\s+recordedFile\s*==\s*audioURL,\s*"
+            r"recordingState\s*==\s*\.transcribing,\s*!shouldCancelRecording\s+else",
         )
         self.assertRegex(
             source,
@@ -29,8 +30,31 @@ class ScreenContextLatencyAndDoublePasteContractTests(unittest.TestCase):
         source = CAPTURE_FILE.read_text(encoding="utf-8")
         self.assertNotIn("withTaskGroup", source)
         self.assertIn("ScreenContextAsyncTimeout.run", source)
-        self.assertIn("Task.detached(priority: .utility)", source)
+        self.assertIn('label: "com.ryoyayahagi.autokoe.screen-context.ocr"', source)
+        self.assertIn("ocrInFlight", source)
+        self.assertIn("request.recognitionLevel = .accurate", source)
+        self.assertNotIn("recognitionLevel = .fast", source)
+        self.assertIn("supportedRecognitionLanguages()", source)
+        self.assertIn("ScreenContextOCRPolicy.resolveLanguages", source)
+        self.assertIn("Array(request.results ?? [])", source)
+        self.assertIn("guard !candidates.isEmpty, let candidate = candidates.first", source)
         self.assertIn("guard !Task.isCancelled else { return nil }", source)
+
+    def test_mac_subscript_and_force_unwrap_crash_guards(self) -> None:
+        notification = (REPO_ROOT / "VoiceInk/App/Notifications/NotificationManager.swift").read_text(encoding="utf-8")
+        self.assertNotIn("NSScreen.screens[0]", notification)
+        self.assertIn("NSScreen.screens.first", notification)
+
+        audio = (REPO_ROOT / "VoiceInk/Infrastructure/Audio/AudioFileProcessor.swift").read_text(encoding="utf-8")
+        self.assertNotIn("int16Buffer.baseAddress!", audio)
+        self.assertNotIn("buffer.int16ChannelData![0]", audio)
+
+        app = (REPO_ROOT / "VoiceInk/App/VoiceInk.swift").read_text(encoding="utf-8")
+        self.assertNotIn('NSImage(named: "menuBarIcon")!', app)
+
+        menu_bar_manager = (REPO_ROOT / "VoiceInk/App/MenuBar/MenuBarManager.swift").read_text(encoding="utf-8")
+        self.assertNotIn('NSImage(named: "menuBarIcon")!', menu_bar_manager)
+        self.assertIn("if icon.size.width > 0, icon.size.height > 0", menu_bar_manager)
 
     def test_pipeline_runs_screen_context_corrector_off_main_actor(self) -> None:
         source = PIPELINE_FILE.read_text(encoding="utf-8")
@@ -55,6 +79,25 @@ class ScreenContextLatencyAndDoublePasteContractTests(unittest.TestCase):
         self.assertRegex(qh, r"private func performPaste\([^)]*\)\s*\{\s*guard !isPasting else \{ return \}")
         lt = LAST_TRANSCRIPTION_FILE.read_text(encoding="utf-8")
         self.assertIn("pasteInFlight.withLock", lt)
+
+    def test_screen_context_corrector_safety_locality_and_weakness_fix_contracts(self) -> None:
+        corrector = (REPO_ROOT / "VoiceInk/Features/ScreenContext/ScreenContextCorrector.swift").read_text(encoding="utf-8")
+        # Zero external network or disk persistence
+        for forbidden in ("URLSession", "URLRequest", "FileManager", "UserDefaults", "as!", "try!"):
+            self.assertNotIn(forbidden, corrector)
+        # OCR cap must remain strictly below minimumSalienceScore (1.5)
+        self.assertIn("private static let ocrTextCap: Double = 1.1", corrector)
+        self.assertIn("static let minimumSalienceScore: Double = 1.5", corrector)
+        # Stage 1.5, Tier 2 phonetic mora distance, compound katakana split, fixed reranker window
+        self.assertIn("private func resolveStage1_5(", corrector)
+        self.assertIn("private func resolveTier2Phonetic(", corrector)
+        self.assertIn("private func resolveKatakanaPrefixSplit(", corrector)
+        self.assertIn("private func moraDistance(", corrector)
+        self.assertIn("rerankerContextWindowUTF16: Int = 64", corrector)
+        self.assertIn("isBoundSuffixCompound(", corrector)
+        self.assertIn("isOkuriganaMixed(", corrector)
+        # UTF-16 safe non-overlapping range replacement
+        self.assertIn("nonOverlapping.reversed()", corrector)
 
 
 if __name__ == "__main__":

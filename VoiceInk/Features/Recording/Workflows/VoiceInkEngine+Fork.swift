@@ -182,9 +182,17 @@ extension VoiceInkEngine {
         startID: UUID,
         hadSpeech: Bool?
     ) async {
-        guard activeRecordingStartID == startID,
+        guard activeRecordingStartID == startID, !shouldCancelRecording,
             recordingState == .recording || recordingState == .starting
         else { return }
+
+        // A cancellation can suspend here and a new recording can begin before
+        // hardware stop, VAD, or history I/O for this recording returns.
+        let stopID = UUID()
+        activeAutoStopID = stopID
+        defer {
+            if activeAutoStopID == stopID { activeAutoStopID = nil }
+        }
 
         logger.notice("Auto-stopping recording reason=\(String(describing: reason), privacy: .public)")
 
@@ -201,22 +209,22 @@ extension VoiceInkEngine {
         recordingState = .transcribing
 
         await recorder.stopRecording()
+        guard ownsAutoStop(stopID), recordedFile == audioURL else { return }
 
         let detectedSpeech: Bool
         if let hadSpeech {
             stoppingGate?.cancel()
-            recordingSpeechGate = nil
             detectedSpeech = hadSpeech
         } else if let stoppingGate {
             detectedSpeech = (try? await stoppingGate.finish()) ?? false
-            recordingSpeechGate = nil
         } else {
             detectedSpeech = false
         }
+        guard ownsAutoStop(stopID), recordedFile == audioURL else { return }
+        recordingSpeechGate = nil
 
-        guard let audioURL, recordedFile == audioURL else {
-            session?.cancel()
-            await finishAutoStoppedIdleState()
+        guard let audioURL else {
+            _ = await completeStoppedRecording { self.ownsAutoStop(stopID) }
             return
         }
 
@@ -234,8 +242,7 @@ extension VoiceInkEngine {
 
         switch action {
         case .discardSilently(let notice):
-            await finishSilentRecording(at: audioURL)
-            if let notice {
+            if await finishSilentRecording(at: audioURL), let notice {
                 NotificationManager.shared.showNotification(title: notice, type: .info, duration: 6.0)
             }
         case .saveCanceledWithoutPaste(let notice):
@@ -245,9 +252,10 @@ extension VoiceInkEngine {
                 duration: durationSeconds,
                 transcriptionStatus: .canceled
             )
-            await saveCanceledRecording(transcription)
-            await finishAutoStoppedIdleState()
-            NotificationManager.shared.showNotification(title: notice, type: .warning, duration: 8.0)
+            await saveCanceledRecording(transcription) { self.ownsAutoStop(stopID) }
+            if await completeStoppedRecording(whileCurrent: { self.ownsAutoStop(stopID) }) {
+                NotificationManager.shared.showNotification(title: notice, type: .warning, duration: 8.0)
+            }
         case .confirmLongRecording(let confirmedDuration):
             // スリープ/画面ロック直前にモーダルを出してブロックしないよう、スリープ系は履歴に保留保存する。
             if reason == .systemSleepOrLock {
@@ -257,13 +265,14 @@ extension VoiceInkEngine {
                     duration: confirmedDuration,
                     transcriptionStatus: .canceled
                 )
-                await saveCanceledRecording(transcription)
-                await finishAutoStoppedIdleState()
-                NotificationManager.shared.showNotification(
-                    title: "\(reason.noticeTitle) 履歴から再文字起こしできます。",
-                    type: .warning,
-                    duration: 8.0
-                )
+                await saveCanceledRecording(transcription) { self.ownsAutoStop(stopID) }
+                if await completeStoppedRecording(whileCurrent: { self.ownsAutoStop(stopID) }) {
+                    NotificationManager.shared.showNotification(
+                        title: "\(reason.noticeTitle) 履歴から再文字起こしできます。",
+                        type: .warning,
+                        duration: 8.0
+                    )
+                }
                 return
             }
 
@@ -271,14 +280,16 @@ extension VoiceInkEngine {
                 durationSeconds: confirmedDuration,
                 autoStopReason: reason
             )
+            guard ownsAutoStop(stopID), recordedFile == audioURL else { return }
             switch disposition {
             case .discard:
-                await finishSilentRecording(at: audioURL)
-                NotificationManager.shared.showNotification(
-                    title: "長時間の録音を破棄しました。",
-                    type: .info,
-                    duration: 4.0
-                )
+                if await finishSilentRecording(at: audioURL) {
+                    NotificationManager.shared.showNotification(
+                        title: "長時間の録音を破棄しました。",
+                        type: .info,
+                        duration: 4.0
+                    )
+                }
             case .transcribeChunked:
                 let transcription = makeRecordingTranscription(
                     for: audioURL,
@@ -302,21 +313,28 @@ extension VoiceInkEngine {
                 )
             }
         case .transcribeNormally:
-            await finishAutoStoppedIdleState()
+            _ = await completeStoppedRecording { self.ownsAutoStop(stopID) }
         }
     }
 
-    private func finishAutoStoppedIdleState() async {
+    private func ownsAutoStop(_ id: UUID) -> Bool {
+        activeAutoStopID == id && recordingState == .transcribing && !shouldCancelRecording
+    }
+
+    private func completeStoppedRecording(
+        whileCurrent isCurrent: @MainActor () -> Bool
+    ) async -> Bool {
+        guard isCurrent() else { return false }
         cancelCurrentSession()
-        recorder.onAudioChunk = nil
-        recordedFile = nil
         partialTranscript = ""
-        activeRecordingStartID = nil
-        shouldCancelRecording = false
-        clearActiveRecordingContext()
-        recordingState = .idle
         await cleanupResources()
+        guard isCurrent() else { return false }
         await recorderUIManager?.dismissRecorderPanel()
+        guard isCurrent() else { return false }
+        recordedFile = nil
+        shouldCancelRecording = false
+        recordingState = .idle
+        return true
     }
 
     private func promptLongRecordingDisposition(
@@ -342,18 +360,13 @@ extension VoiceInkEngine {
     }
 
     /// 無音の録音を、文字起こしへ渡さずに破棄する。
-    func finishSilentRecording(at url: URL) async {
-        cancelRecordingGuards()
-        cancelCurrentSession()
-        recorder.onAudioChunk = nil
+    @discardableResult
+    func finishSilentRecording(at url: URL) async -> Bool {
+        func isCurrent() -> Bool {
+            recordedFile == url && recordingState == .transcribing && !shouldCancelRecording
+        }
+        guard isCurrent() else { return false }
         try? FileManager.default.removeItem(at: url)
-        recordedFile = nil
-        partialTranscript = ""
-        activeRecordingStartID = nil
-        shouldCancelRecording = false
-        clearActiveRecordingContext()
-        recordingState = .idle
-        await cleanupResources()
-        await recorderUIManager?.dismissRecorderPanel()
+        return await completeStoppedRecording(whileCurrent: isCurrent)
     }
 }

@@ -15,6 +15,7 @@ actor AutoLearnService {
 
     private var replacementStore: WordReplacementStore?
     var lifecycleGeneration: UInt64 = 0
+    private var pendingRetainedDraftGeneration: UInt64?
     private var snapshotCancellationGeneration: UInt64 = 0
     var activeToken: AutoLearnPasteToken?
     var modelContainer: ModelContainer?
@@ -145,7 +146,15 @@ actor AutoLearnService {
     ) async throws -> Int {
         guard let replacementStore else { return 0 }
         let counted = try await reviewProposalStore.countedSuggestions()
-        let eligible = try await replacementStore.unsavedSuggestions(counted + suggestions)
+        let unsaved = try await replacementStore.unsavedSuggestions(counted + suggestions)
+        let approvedSourceKeys: Set<String> = await MainActor.run {
+            let rules = (try? AutoLearnApprovedRuleStore.shared.list()) ?? []
+            return Set(rules.map { WordReplacementVariants.key(for: $0.source) })
+        }
+        let eligible = unsaved.filter { decision in
+            guard let source = decision.incorrectTextToReplace else { return false }
+            return !approvedSourceKeys.contains(WordReplacementVariants.key(for: source))
+        }
         try Task.checkCancellation()
         guard suggestionSettingsGeneration == settingsGeneration else {
             throw CancellationError()
@@ -172,9 +181,39 @@ actor AutoLearnService {
         await refreshSuggestionPanel()
     }
 
+    func approveSuggestion(_ suggestion: AutoLearnSuggestion) async throws -> Bool {
+        guard isPrepared, isEnabled,
+            let current = try await reviewProposalStore.matching(suggestion),
+            current.isValid,
+            current.originals.count == 1, let source = current.originals.first?.text
+        else { return false }
+        _ = try await AutoLearnApprovedRuleStore.shared.approve(source: source,
+            destination: current.replacementText)
+        try await reviewProposalStore.removeApprovedSuggestion(current)
+        try await reviewProposalStore.removeCompetingSuggestions(
+            forOriginalKey: WordReplacementVariants.key(for: source))
+        await refreshSuggestionPanel()
+        return true
+    }
+
+    /// The user has already edited the paragraph. Do not paste again or register a rule.
+    func keepThisEditOnly(_ suggestion: AutoLearnSuggestion) async throws -> Bool {
+        guard isPrepared, isEnabled,
+            let current = try await reviewProposalStore.matching(suggestion) else { return false }
+        try await reviewProposalStore.removeApprovedSuggestion(current)
+        await refreshSuggestionPanel()
+        return true
+    }
+
     func dismissSuggestion(_ suggestion: AutoLearnSuggestion) async throws {
         guard isPrepared, isEnabled else { return }
         try await reviewProposalStore.dismiss(suggestion)
+        await refreshSuggestionPanel()
+    }
+
+    func clearPendingSuggestions() async throws {
+        guard isPrepared, !isRepairingData else { return }
+        try await reviewProposalStore.clearPendingSuggestions()
         await refreshSuggestionPanel()
     }
 
@@ -246,7 +285,8 @@ actor AutoLearnService {
         processID: pid_t?,
         app: AutoLearnAppIdentity = .unknown,
         commandPosted: Bool,
-        shouldObserve: Bool = true
+        shouldObserve: Bool = true,
+        hasRetainedDraftProbe: Bool = false
     ) async -> UInt64? {
         guard isEnabled,
             isPrepared, !isRepairingData,
@@ -269,13 +309,15 @@ actor AutoLearnService {
             // Advance the generation without cancelling in-flight persistence so
             // any delayed capture from an earlier paste cannot arm after auto-send.
             lifecycleGeneration &+= 1
+            let generation = lifecycleGeneration
             let previousToken = resetObservation()
+            pendingRetainedDraftGeneration = hasRetainedDraftProbe ? generation : nil
             if let previousToken {
                 deadlineTask = Task { [weak self] in
                     await self?.persistFinishedSession(token: previousToken)
                 }
             }
-            return nil
+            return pendingRetainedDraftGeneration
         case .finalizePreviousAndObserve:
             guard let processID else { return nil }
             // Finalize the previous session after Command-V so Accessibility and
@@ -283,6 +325,7 @@ actor AutoLearnService {
             lifecycleGeneration &+= 1
             let generation = lifecycleGeneration
             let previousToken = resetObservation()
+            pendingRetainedDraftGeneration = nil
 
             guard lifecycleGeneration == generation, isEnabled else { return nil }
 
@@ -301,6 +344,33 @@ actor AutoLearnService {
             }
             return generation
         }
+    }
+
+    /// A sent key does not start normal learning. Only the pinned, retained
+    /// native draft can be activated; changing context invalidates this grant.
+    func observeRetainedDraftAfterReturn(
+        _ witness: AutoLearnTextEditDraftProbe.Witness,
+        generation: UInt64,
+        returnPostedAt: TimeInterval
+    ) async {
+        guard pendingRetainedDraftGeneration == generation, lifecycleGeneration == generation, isEnabled
+        else { return }
+        pendingRetainedDraftGeneration = nil
+        // The prior observation finishes through its normal path, outside the
+        // key-delivery timeline. A slow or cancelled proof simply expires.
+        let previousFinalization = deadlineTask
+        guard await sleep(nanoseconds: AutoLearnRetainedDraftPolicy.postReturnDelayNanoseconds) else { return }
+        await previousFinalization?.value
+        guard !Task.isCancelled, lifecycleGeneration == generation, isEnabled, activeToken == nil,
+            let token = await accessibilityRuntime.captureRetainedDraft(witness, returnPostedAt: returnPostedAt)
+        else { return }
+        guard !Task.isCancelled, lifecycleGeneration == generation, isEnabled, activeToken == nil else {
+            await accessibilityRuntime.discard(token: token)
+            return
+        }
+        let app = AutoLearnAppIdentity(appID: AutoLearnRetainedDraftPolicy.systemEditorBundleID, appName: "TextEdit")
+        activateObservation(token: token, app: app, processID: witness.anchor.processID)
+        await MainActor.run { AutoLearnStatsStore.shared.recordObservationArmed(app: app) }
     }
 
     func shutdown() async {
@@ -347,6 +417,10 @@ actor AutoLearnService {
             return
         }
 
+        activateObservation(token: token, app: app, processID: processID)
+    }
+
+    private func activateObservation(token: AutoLearnPasteToken, app: AutoLearnAppIdentity, processID: pid_t) {
         activeToken = token
         appByToken[token] = app
         focusObserver.start(processID: processID, token: token, handler: { [weak self] token in
@@ -399,7 +473,7 @@ actor AutoLearnService {
         let identity = appByToken.removeValue(forKey: token)
         guard snapshotCancellationGeneration == cancellationGeneration else { return }
         await recordFieldReadFailureIfNeeded(snapshot: snapshot, app: identity)
-        await persistSnapshot(snapshot, app: identity)
+        await persistSnapshot(snapshot, app: identity, observationID: token.id)
     }
 
     private func finalizeIfFocusLeft(token: AutoLearnPasteToken) async {
@@ -435,7 +509,8 @@ actor AutoLearnService {
         await completeSession(token: token)
     }
 
-    private func persistSnapshot(_ outcome: AutoLearnSnapshotOutcome, app identity: AutoLearnAppIdentity?) async {
+    private func persistSnapshot(_ outcome: AutoLearnSnapshotOutcome, app identity: AutoLearnAppIdentity?,
+        observationID: UUID) async {
         guard isEnabled, isPrepared,
             case .snapshot(let snapshot) = outcome
         else { return }
@@ -445,7 +520,7 @@ actor AutoLearnService {
         guard !candidates.isEmpty else { return }
 
         do {
-            let insertedCount = try await pendingQueue.enqueue(candidates)
+            let insertedCount = try await pendingQueue.enqueue(candidates, observationID: observationID)
             if insertedCount > 0 {
                 await recordCandidatesQueuedIfNeeded(count: insertedCount, app: identity)
                 notifyReviewStateChanged()

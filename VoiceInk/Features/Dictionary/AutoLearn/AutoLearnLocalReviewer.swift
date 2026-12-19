@@ -537,7 +537,7 @@ enum AutoLearnContextualReadingGate {
                 rReducedChars[idx + 1] == "r"
             {
                 let nextAfterR: Character? = (idx + 2 < rReducedChars.count) ? rReducedChars[idx + 2] : nil
-                if nextAfterR == nil || !vowels.contains(nextAfterR!) {
+                if nextAfterR.map({ !vowels.contains($0) }) ?? true {
                     rReduced.append("a")
                     idx += 2
                     continue

@@ -39,6 +39,7 @@ enum AppDefaults {
                 .rawValue,
 
             // Recording & Transcription
+            "IsFillerWordRemovalEnabled": true,
             "IsTextFormattingEnabled": true,
             "IsVADEnabled": true,
             "SelectedLanguage": "ja",

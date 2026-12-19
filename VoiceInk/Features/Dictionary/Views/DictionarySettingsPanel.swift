@@ -19,6 +19,7 @@ private struct DictionaryTransferAlert: Identifiable {
 }
 
 struct DictionarySettingsPanel: View {
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.modelContext) private var modelContext
 
     let onDismiss: () -> Void
@@ -129,6 +130,7 @@ struct DictionarySettingsPanel: View {
             if isAutoLearnDictionaryEnabled {
                 suggestionThresholdPicker
             }
+            Button("学習候補を開く…") { openWindow(id: AutoLearnReviewWindow.windowID) }
 
             if dataHealth.needsRepair {
                 Label("Auto-Learn data needs repair.", systemImage: "exclamationmark.triangle")
@@ -168,7 +170,7 @@ struct DictionarySettingsPanel: View {
         } label: {
             HStack(spacing: 4) {
                 Text("Suggest after")
-                InfoTip("Increase this number to show fewer suggestions. A suggestion appears only after you make the same correction this many times.")
+                InfoTip("「元の語→訂正後の語」の組ごとに、別々の録音での観測を数えます。")
             }
         }
     }
@@ -210,7 +212,7 @@ struct DictionarySettingsPanel: View {
 
     private var panelHeader: some View {
         HStack(spacing: 12) {
-            Text("Dictionary Settings")
+            Text("Dictionary & Auto-Learn")
                 .font(.headline)
                 .fontWeight(.semibold)
 
