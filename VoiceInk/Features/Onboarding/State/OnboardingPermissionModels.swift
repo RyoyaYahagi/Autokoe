@@ -45,7 +45,7 @@ enum OnboardingStage: String, CaseIterable {
         case .microphone:
             return String(localized: "Pick the microphone Autokoe should use for recordings.")
         case .model:
-            return String(localized: "Set up HaaS-ja and Horizon locally for offline Japanese transcription.")
+            return String(localized: "For offline Japanese transcription, only the HaaS-ja v1.5 model is downloaded, not Horizon.")
         }
     }
 
