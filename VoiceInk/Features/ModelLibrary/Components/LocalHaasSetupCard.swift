@@ -47,10 +47,6 @@ struct LocalHaasSetupCard: View {
                     Text("/")
                     Link("GGUF (sakasegawa)", destination: URL(string: "https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF")!)
                 }
-                HStack(spacing: 6) {
-                    Text("旧版・比較用 Horizon (Apache-2.0 / mmBERT-small MIT):")
-                    Link("Horizon Labs", destination: URL(string: "https://huggingface.co/Horizon-Labs/punctuation-restoration-small")!)
-                }
             }
             .font(.caption)
             .foregroundStyle(.secondary)

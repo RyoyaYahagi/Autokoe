@@ -236,7 +236,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
 
                             self.recordingState = .recording
                             self.startRecordingGuards(for: startID)
-                            // Overlap cold worker boot (Python + HaaS + Horizon + warmup) with user speech.
+                            // Overlap cold worker boot (Python + HaaS warmup) with user speech.
                             LocalHaasRuntime.shared.prewarmIfReady()
                             self.startScreenContextCaptureIfEnabled()
 

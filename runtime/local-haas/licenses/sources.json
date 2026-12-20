@@ -8,15 +8,5 @@
     "file": "Haas-ja-LICENSE",
     "url": "https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF/resolve/ddee7137f2df76c246607664c136d2a29aba30a2/LICENSE",
     "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-  },
-  {
-    "file": "Horizon-LICENSE",
-    "url": "https://huggingface.co/Horizon-Labs/punctuation-restoration-small/resolve/12b02a85b60a2843ad6f22e4248669f50aeecdbb/LICENSE",
-    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-  },
-  {
-    "file": "Horizon-NOTICE",
-    "url": "https://huggingface.co/Horizon-Labs/punctuation-restoration-small/resolve/12b02a85b60a2843ad6f22e4248669f50aeecdbb/NOTICE",
-    "sha256": "74b3592d7abe959e9f2c3693203a60e3844d482742aaffb599105ec063b30af3"
   }
 ]

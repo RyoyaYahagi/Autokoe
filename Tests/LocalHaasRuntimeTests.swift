@@ -272,9 +272,8 @@ while True:
         }
         struct PrewarmInfo: Decodable { let pid: Int; let argv: [String] }
         let prewarmInfo = try JSONDecoder().decode(PrewarmInfo.self, from: Data(contentsOf: prewarmPidFile))
-        precondition(!prewarmInfo.argv.contains("--eager-horizon"), "Worker must not start Horizon for native punctuation")
-        precondition(prewarmInfo.argv.contains("--warmup") && prewarmInfo.argv.contains("1"),
-            "Worker must enable --warmup 1")
+        precondition(prewarmInfo.argv == ["--models", root.path, "--worker", "--idle-timeout", "10", "--warmup", "1"],
+            "Worker must start the native warmup with exactly the expected arguments")
         let afterPrewarmData = try await prewarmWorker.transcribe(
             audioURL: root.appendingPathComponent("ok.wav"),
             timeout: 10
@@ -283,7 +282,7 @@ while True:
         precondition(afterPrewarmInfo.pid == prewarmInfo.pid,
             "First transcribe after prewarm must reuse the prewarmed worker process")
         await prewarmWorker.shutdown()
-        print("PASS: prewarm spawns worker with --warmup 1 and no eager Horizon and reuses exact PID on transcribe")
+        print("PASS: native prewarm uses exactly the expected arguments and reuses the worker PID on transcribe")
 
         // Verify RecordingVocabulary phonetic matcher cache returns identical results and invalidates on term changes.
         let vocabA = RecordingVocabulary(savedTerms: ["VoiceInk", "Kubernetes"])

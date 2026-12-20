@@ -145,7 +145,7 @@ def build(root, checkouts, cache, output, app, extra_sources=None):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(path, target)
         manifest = dict(app_revision=app_sha, components=records,
-            excluded_models=['HaaS-ja', 'Horizon'], platform='Apple Silicon / macOS 15+')
+            excluded_models=['HaaS-ja'], platform='Apple Silicon / macOS 15+')
         (output / 'DEPENDENCIES.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
         (stage / 'DEPENDENCIES.json').write_text((output / 'DEPENDENCIES.json').read_text())
         instructions = """# 対応ソースとビルド手順
@@ -186,8 +186,6 @@ HaaS-ja v1.5の実行環境はアプリに同梱し、モデルは初回に取�
             '## local-haas-runtime（HaaS-ja v1.5実行環境およびモデル告知）',
             'HaaS-ja 原モデル: Third Intelligence (https://huggingface.co/third-intelligence/Haas-ja-v1.5, Apache-2.0) / '
             'GGUF量子化版: sakasegawa (https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF, Apache-2.0)',
-            '旧版・比較用 Horizon: Horizon Labs (https://huggingface.co/Horizon-Labs/punctuation-restoration-small, Apache-2.0; '
-            '基盤モデル mmBERT-small, MIT)',
             '原文: ' + ', '.join('`Licenses/' + p + '`' for p in runtime_notices) + '\n',
         ]
         (output / '第三者ソフトウェアの告知.md').write_text('\n\n'.join(text) + '\n')

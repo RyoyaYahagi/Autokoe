@@ -48,8 +48,13 @@ class Haas15Contract(unittest.TestCase):
         self.assertTrue(files[0]["path"].startswith("HaaS/"))
         self.assertEqual((RUNTIME / "requirements.txt").read_text().splitlines(), ["numpy==2.5.4"])
         process = (ROOT / "VoiceInk/App/Configuration/LocalHaasProcess.swift").read_text()
+        worker = (RUNTIME / "transcribe.py").read_text()
         for flag in ("--comparison-horizon", "--eager-horizon"):
             self.assertNotIn(flag, process)
+            self.assertNotIn(flag, worker)
+        self.assertNotIn("TOKENIZERS_PARALLELISM", process)
+        self.assertNotIn("horizon_punctuation", worker)
+        self.assertFalse((RUNTIME / "horizon_punctuation.py").exists())
         self.assertIn('"--warmup", "1"', process)
 
     def test_no_rewriting_or_speaker_mode_in_product_worker(self):

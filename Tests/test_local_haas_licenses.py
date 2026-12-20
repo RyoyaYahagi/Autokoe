@@ -29,7 +29,8 @@ class LocalHaasLicensesTests(unittest.TestCase):
         sources = json.loads((LICENSES_DIR / "sources.json").read_text(encoding="utf-8"))
         by_file = {entry["file"]: entry for entry in sources}
 
-        for required in ("speech-LICENSE", "Haas-ja-LICENSE", "Horizon-LICENSE", "Horizon-NOTICE"):
+        self.assertEqual(set(by_file), {"speech-LICENSE", "Haas-ja-LICENSE"})
+        for required in ("speech-LICENSE", "Haas-ja-LICENSE"):
             self.assertIn(required, by_file, f"{required} missing from sources.json")
             target = LICENSES_DIR / required
             self.assertTrue(target.is_file(), f"{required} file missing")
@@ -40,7 +41,6 @@ class LocalHaasLicensesTests(unittest.TestCase):
             )
 
         self.assertEqual(by_file["Haas-ja-LICENSE"]["sha256"], APACHE_2_0_SHA256)
-        self.assertEqual(by_file["Horizon-LICENSE"]["sha256"], APACHE_2_0_SHA256)
 
     def test_haas_ja_license_and_attribution_present(self) -> None:
         license_text = (LICENSES_DIR / "Haas-ja-LICENSE").read_text(encoding="utf-8")
@@ -55,40 +55,36 @@ class LocalHaasLicensesTests(unittest.TestCase):
         self.assertIn("https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF", attribution)
         self.assertIn("Haas-ja-LICENSE", attribution)
 
-    def test_horizon_license_and_notice_preserve_mmbert_mit(self) -> None:
-        horizon_license = (LICENSES_DIR / "Horizon-LICENSE").read_text(encoding="utf-8")
-        self.assertIn("Apache License", horizon_license)
-        self.assertIn("Version 2.0, January 2004", horizon_license)
+    def test_history_points_to_previous_notices_without_shipping_them(self) -> None:
+        notice = (REPO_ROOT / "NOTICE").read_text(encoding="utf-8")
+        self.assertIn("Earlier", notice)
+        self.assertIn("HaaS-ja / Horizon", notice)
+        self.assertIn("bd85fe39b3e15a812d023ae28a12cf274bc5f9ac/runtime/local-haas/licenses", notice)
+        for name in ("Horizon-LICENSE", "Horizon-NOTICE"):
+            self.assertFalse((LICENSES_DIR / name).exists())
 
-        horizon_notice = (LICENSES_DIR / "Horizon-NOTICE").read_text(encoding="utf-8")
-        self.assertIn("Horizon Labs", horizon_notice)
-        self.assertIn("mmBERT-small", horizon_notice)
-        self.assertIn("MIT License", horizon_notice)
-        self.assertIn("Permission is hereby granted, free of charge", horizon_notice)
-
-    def test_in_app_setup_card_attributes_third_intelligence_and_horizon(self) -> None:
+    def test_in_app_setup_card_attributes_current_haas_model(self) -> None:
         card = SETUP_CARD.read_text(encoding="utf-8")
         self.assertIn("Third Intelligence", card)
         self.assertIn("https://huggingface.co/third-intelligence/Haas-ja-v1.5", card)
         self.assertIn("https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF", card)
-        self.assertIn("Horizon Labs", card)
-        self.assertIn("https://huggingface.co/Horizon-Labs/punctuation-restoration-small", card)
+        self.assertNotIn("Horizon", card)
         self.assertIn("Apache-2.0", card)
-        self.assertIn("mmBERT-small", card)
 
-    def test_readme_and_distribution_scripts_cover_haas_and_horizon_notices(self) -> None:
+    def test_readme_and_distribution_scripts_cover_current_haas_notices(self) -> None:
         readme = README.read_text(encoding="utf-8")
         self.assertIn("Third Intelligence", readme)
         self.assertIn("https://huggingface.co/third-intelligence/Haas-ja-v1.5", readme)
-        self.assertIn("mmBERT-small", readme)
+        self.assertNotIn("Horizon", readme)
 
         runtime_script = PREPARE_RUNTIME.read_text(encoding="utf-8")
         self.assertIn("Third Intelligence", runtime_script)
-        self.assertIn("Horizon Labs", runtime_script)
+        self.assertNotIn("Horizon Labs", runtime_script)
 
         dist_script = PREPARE_DIST.read_text(encoding="utf-8")
         self.assertIn("local-haas-runtime", dist_script)
         self.assertIn("Haas-ja", dist_script)
+        self.assertNotIn("Horizon Labs", dist_script)
 
 
 if __name__ == "__main__":

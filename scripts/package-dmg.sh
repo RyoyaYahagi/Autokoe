@@ -50,7 +50,7 @@ Source archive: https://github.com/RyoyaYahagi/Autokoe/archive/$COMMIT.tar.gz
 対応ソースと依存ソース: CorrespondingSource.tar.gz
 依存物のライセンス原文: Licenses
 詳しい案内: ソースの利用方法.md、第三者ソフトウェアの告知.md
-HaaS/Horizonの実行環境は同梱し、モデルは初回に取得します。
+HaaS-ja v1.5の実行環境を同梱し、初回に取得するモデルはHaaS-ja v1.5のみです。
 SOURCE
 xattr -cr "$STAGE/Autokoe.app"
 ln -s /Applications "$STAGE/Applications"

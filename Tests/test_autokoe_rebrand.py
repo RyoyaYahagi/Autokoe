@@ -205,8 +205,6 @@ class AutokoeRebrandContractTests(unittest.TestCase):
             "GPL-3.0",
             "Third Intelligence",
             "https://huggingface.co/third-intelligence/Haas-ja-v1.5",
-            "Horizon",
-            "mmBERT-small",
             "AutoLearn",
             "com.ryoyayahagi.VoiceInk",
             "com.ryoyayahagi.Autokoe",

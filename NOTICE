@@ -9,19 +9,17 @@ Modification Notice (GPL-3.0 Section 5(a)):
 - 2026, RyoyaYahagi: Rebranded from VoiceInk to Autokoe; simplified to a
   local-only macOS Japanese dictation app by removing cloud transcription/LLM
   providers, iCloud/CloudKit sync, Power Mode, paid licensing, and Sparkle
-  auto-updater; added local HaaS-ja / Horizon Japanese transcription &
-  punctuation pipeline, rule-based AutoLearn, and non-destructive migration
-  from legacy VoiceInk local data.
+  auto-updater; added local Japanese transcription, rule-based AutoLearn,
+  and non-destructive migration from legacy VoiceInk local data. Earlier
+  versions used a HaaS-ja / Horizon transcription and punctuation pipeline.
+  The archived model attribution and license texts for those versions are at
+  https://github.com/RyoyaYahagi/Autokoe/tree/bd85fe39b3e15a812d023ae28a12cf274bc5f9ac/runtime/local-haas/licenses.
 
-Bundled Models & Runtime Licenses:
+Current Model and Runtime Licenses:
 - Haas-ja-v1.5 (Apache-2.0)
   Original model by Third Intelligence (https://huggingface.co/third-intelligence/Haas-ja-v1.5).
   GGUF quantization by sakasegawa (https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF).
   See runtime/local-haas/licenses/Haas-ja-LICENSE and runtime/local-haas/licenses/Haas-ja-ATTRIBUTION.
-
-- Horizon punctuation-restoration-small (Apache-2.0, includes mmBERT-small under MIT)
-  By Horizon Labs (https://huggingface.co/Horizon-Labs/punctuation-restoration-small).
-  See runtime/local-haas/licenses/Horizon-LICENSE and runtime/local-haas/licenses/Horizon-NOTICE.
 
 - speech (MIT)
   See runtime/local-haas/licenses/speech-LICENSE.

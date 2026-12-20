@@ -114,6 +114,7 @@ class DistributionPackagingTests(unittest.TestCase):
             mod.build(mock_root, checkouts, cache, output, app)
 
             deps = json.loads((output / "DEPENDENCIES.json").read_text(encoding="utf-8"))
+            self.assertEqual(deps["excluded_models"], ["HaaS-ja"])
             self.assertEqual(deps["components"][0]["name"], "Autokoe")
             self.assertEqual(deps["components"][0]["source"], "https://github.com/RyoyaYahagi/Autokoe")
 
@@ -121,6 +122,7 @@ class DistributionPackagingTests(unittest.TestCase):
             self.assertIn("## Autokoe", notices_md)
             self.assertNotIn("RyoyaYahagi/VoiceInk", notices_md)
             self.assertIn("numpy.dist-info/licenses/LICENSE.txt", notices_md)
+            self.assertNotIn("Horizon", notices_md)
 
             howto_md = (output / "ソースの利用方法.md").read_text(encoding="utf-8")
             self.assertIn("Sources/Autokoe", howto_md)
@@ -130,6 +132,7 @@ class DistributionPackagingTests(unittest.TestCase):
             with tarfile.open(output / "CorrespondingSource.tar.gz", "r:gz") as tar:
                 names = set(tar.getnames())
             self.assertIn("Sources/Autokoe", names)
+            self.assertFalse(any("Horizon-" in name or "horizon_punctuation" in name for name in names))
             self.assertNotIn("Sources/VoiceInk", names)
 
             sha_lines = (output / "SHA256SUMS").read_text(encoding="utf-8").splitlines()

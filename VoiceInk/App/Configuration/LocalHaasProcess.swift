@@ -9,7 +9,6 @@ final class LocalHaasProcess: @unchecked Sendable {
         "PATH": "/usr/bin:/bin",
         "PYTHONDONTWRITEBYTECODE": "1",
         "HF_HUB_OFFLINE": "1",
-        "TOKENIZERS_PARALLELISM": "false",
     ]
 
     private let lock = NSLock()
