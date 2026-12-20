@@ -161,7 +161,7 @@ Xcode・macOS SDK・署名用証明書は別途用意します。個人の秘密
 
 ほかのSwift依存物はSources以下のPackage.swiftとロック済みリビジョンを参照してください。
 
-HaaS/Horizonの実行環境はアプリに同梱し、モデルは初回に取得します。
+HaaS-ja v1.5の実行環境はアプリに同梱し、モデルは初回に取得します。
 同梱Python実行環境の構成はLOCAL_HAAS_RUNTIME.jsonとLOCAL_HAAS_REQUIREMENTS.txtに記録しています。
 各プロジェクトのライセンス・著作権表示は元のソースとDMGのLicensesに保持しています。
 """
@@ -173,7 +173,7 @@ HaaS/Horizonの実行環境はアプリに同梱し、モデルは初回に取�
         text = ['# 第三者ソフトウェアとモデルの告知\n',
             'ライセンス・著作権表示はLicenses内の原文を参照してください。',
             '対応ソースは同梱のCorrespondingSource.tar.gzにあります。',
-            'HaaS/Horizonの実行環境を同梱し、モデルは初回に取得します。\n']
+            'HaaS-ja v1.5の実行環境を同梱し、モデルは初回に取得します。\n']
         for record in records:
             text += ['## ' + record['name'], '出所: ' + record['source'], 'リビジョン: `' + record['revision'] + '`',
                      '原文: ' + ', '.join('`Licenses/' + p + '`' for p in record['notices']) + '\n']
@@ -183,10 +183,10 @@ HaaS/Horizonの実行環境はアプリに同梱し、モデルは初回に取�
             if p.is_file()
         )
         text += [
-            '## local-haas-runtime（HaaS-ja / Horizon 実行環境およびモデル告知）',
-            'HaaS-ja 原モデル: Third Intelligence (https://huggingface.co/third-intelligence/Haas-ja-v1.0, Apache-2.0) / '
-            'GGUF量子化版: sakasegawa (https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF, Apache-2.0)',
-            'Horizon: Horizon Labs (https://huggingface.co/Horizon-Labs/punctuation-restoration-small, Apache-2.0; '
+            '## local-haas-runtime（HaaS-ja v1.5実行環境およびモデル告知）',
+            'HaaS-ja 原モデル: Third Intelligence (https://huggingface.co/third-intelligence/Haas-ja-v1.5, Apache-2.0) / '
+            'GGUF量子化版: sakasegawa (https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF, Apache-2.0)',
+            '旧版・比較用 Horizon: Horizon Labs (https://huggingface.co/Horizon-Labs/punctuation-restoration-small, Apache-2.0; '
             '基盤モデル mmBERT-small, MIT)',
             '原文: ' + ', '.join('`Licenses/' + p + '`' for p in runtime_notices) + '\n',
         ]

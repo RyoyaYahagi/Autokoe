@@ -7,7 +7,7 @@ final class LocalHaasRuntime: ObservableObject {
     @Published private(set) var isReady = false
     @Published private(set) var isDownloading = false
     @Published private(set) var completedFiles = 0
-    @Published private(set) var totalFiles = 6
+    @Published private(set) var totalFiles = 1
     @Published private(set) var errorMessage: String?
     let runtimeURL: URL
     let modelsURL: URL
@@ -26,7 +26,7 @@ final class LocalHaasRuntime: ObservableObject {
     ) {
         self.runtimeURL = runtimeURL ?? (Bundle.main.resourceURL ?? Bundle.main.bundleURL).appendingPathComponent("LocalHaas")
         self.modelsURL = modelsURL ?? AppDirectories.data
-            .appendingPathComponent("LocalHaas/Models-v1")
+            .appendingPathComponent("LocalHaas/Models-v15")
         let manifest = try? Data(contentsOf: self.runtimeURL.appendingPathComponent("models.json"))
         let files = manifest.flatMap { try? JSONDecoder().decode([LocalHaasModelFile].self, from: $0) } ?? []
         self.store = LocalHaasModelStore(root: self.modelsURL, files: files, session: session)

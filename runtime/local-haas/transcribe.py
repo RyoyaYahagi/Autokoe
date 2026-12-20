@@ -232,9 +232,11 @@ def recognize(library, model_path, audio_path):
 
 
 def _format_transcription(original, get_punctuator, request_id=None):
-    # Skip loading Horizon ONNX when ASR produced nothing; empty audio should not pay model-init cost.
+    # The app uses native punctuation. Keep Horizon only for explicit local comparison runs.
     if not original or not original.strip():
         payload = {'text': '', 'punctuation': 'unchanged'}
+    elif get_punctuator is None:
+        payload = {'text': original, 'punctuation': 'unchanged'}
     else:
         # Never silently mark incomplete punctuation as success.
         punctuated = get_punctuator()(original)
@@ -296,7 +298,7 @@ def run_worker(library, model_path, horizon_dir, idle_timeout, *, eager_horizon=
         finally:
             punctuator_ready.set()
 
-    if eager_horizon:
+    if eager_horizon and horizon_dir is not None:
         # Overlap Horizon ONNX session initialization with HaaS model loading so cold starts do not serialize both.
         horizon_thread = threading.Thread(target=_load_horizon_in_background, daemon=True)
         horizon_thread.start()
@@ -362,7 +364,9 @@ def run_worker(library, model_path, horizon_dir, idle_timeout, *, eager_horizon=
 
                     original, chunk_count = recognizer.transcribe_chunked(Path(audio_path), on_chunk=emit_progress)
                     try:
-                        response = _format_transcription(original, get_punctuator, request_id=request_id)
+                        response = _format_transcription(
+                            original, get_punctuator if horizon_dir is not None else None, request_id=request_id
+                        )
                     except Exception as punct_error:
                         if original and original.strip():
                             raise PartialTranscriptionError(
@@ -405,14 +409,17 @@ def main():
     parser.add_argument('--audio', type=Path)
     parser.add_argument('--worker', action='store_true')
     parser.add_argument('--idle-timeout', type=float, default=60.0)
-    parser.add_argument('--eager-horizon', action='store_true')
+    parser.add_argument('--comparison-horizon', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--eager-horizon', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--warmup', type=int, default=0)
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent
     library = root / 'libspeech.4.dylib'
-    haas_model = args.models / 'HaaS/Haas-616M-ja-v1.0-Q4_K.gguf'
-    horizon_dir = args.models / 'Horizon'
+    # This pinned Haas v1.5 route uses speech.cpp's default verbatim mode.
+    # Autokoe's existing filler ON/OFF and custom list own all cleanup.
+    haas_model = args.models / 'HaaS/Haas-629M-ja-v1.5-Q4_K.gguf'
+    horizon_dir = args.models / 'Horizon' if args.comparison_horizon else None
 
     if args.worker:
         run_worker(
@@ -430,7 +437,7 @@ def main():
 
     threading.Thread(target=monitor_parent, args=(os.getppid(),), daemon=True).start()
     original = recognize(library, haas_model, args.audio)
-    result = _format_transcription(original, lambda: Punctuator(horizon_dir))
+    result = _format_transcription(original, (lambda: Punctuator(horizon_dir)) if horizon_dir is not None else None)
     print(json.dumps(result, ensure_ascii=False), flush=True)
 
 

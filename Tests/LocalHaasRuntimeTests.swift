@@ -236,7 +236,7 @@ while True:
         }
         await progressWorker.shutdown()
 
-        // Verify extended warm grace defaults, prewarm session reuse with eager-horizon/warmup flags, and idle cleanup.
+        // Verify extended warm grace defaults, prewarm session reuse with a warmup and no eager punctuation model, and idle cleanup.
         precondition(LocalHaasWorker.defaultWarmGracePeriod == .seconds(300),
             "Default warm grace period must be 300s")
         precondition(LocalHaasWorker.defaultWorkerIdleTimeoutSeconds == 305,
@@ -272,7 +272,7 @@ while True:
         }
         struct PrewarmInfo: Decodable { let pid: Int; let argv: [String] }
         let prewarmInfo = try JSONDecoder().decode(PrewarmInfo.self, from: Data(contentsOf: prewarmPidFile))
-        precondition(prewarmInfo.argv.contains("--eager-horizon"), "Worker must enable --eager-horizon")
+        precondition(!prewarmInfo.argv.contains("--eager-horizon"), "Worker must not start Horizon for native punctuation")
         precondition(prewarmInfo.argv.contains("--warmup") && prewarmInfo.argv.contains("1"),
             "Worker must enable --warmup 1")
         let afterPrewarmData = try await prewarmWorker.transcribe(
@@ -283,7 +283,7 @@ while True:
         precondition(afterPrewarmInfo.pid == prewarmInfo.pid,
             "First transcribe after prewarm must reuse the prewarmed worker process")
         await prewarmWorker.shutdown()
-        print("PASS: prewarm spawns worker with --eager-horizon/--warmup 1 and reuses exact PID on transcribe")
+        print("PASS: prewarm spawns worker with --warmup 1 and no eager Horizon and reuses exact PID on transcribe")
 
         // Verify RecordingVocabulary phonetic matcher cache returns identical results and invalidates on term changes.
         let vocabA = RecordingVocabulary(savedTerms: ["VoiceInk", "Kubernetes"])

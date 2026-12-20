@@ -15,8 +15,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = {
-    'speech.zip': ('https://github.com/nyosegawa/speech.cpp/releases/download/v0.10.0/speech-0.10.0-macos-arm64-metal.zip',
-                   '4f48ac4aefe65a00e2724e94749f01f7993de6190998c49bb347662f96f7af6d'),
+    'speech.zip': ('https://github.com/nyosegawa/speech.cpp/releases/download/v0.20.0/speech-0.20.0-macos-arm64-metal.zip',
+                   '51a42cc2b0ad5e084de9f82d9d382af9b777bfeb4f7f058c7fcbc1607940be3a'),
     'python.tar.gz': ('https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.13.18%2B20261110-aarch64-apple-darwin-install_only.tar.gz',
                       '1afd3983237c2a10277345f235be730e9cb49a123e0574ed252dbf3a841a24e4'),
 }
@@ -107,11 +107,11 @@ def prepare(destination, cache):
         shutil.copy2(ROOT / 'runtime/local-haas/requirements.txt', stage / 'requirements.txt')
         shutil.copytree(ROOT / 'runtime/local-haas/licenses', notices, dirs_exist_ok=True)
         (notices / 'SOURCES.txt').write_text(
-            'speech.cpp v0.10.0: https://github.com/nyosegawa/speech.cpp/tree/v0.10.0\n'
+            'speech.cpp v0.20.0: https://github.com/nyosegawa/speech.cpp/tree/v0.20.0\n'
             'CPython standalone 20261110: https://github.com/astral-sh/python-build-standalone/releases/tag/20261110\n'
-            'Haas-ja-v1.0 (Third Intelligence, Apache-2.0): https://huggingface.co/third-intelligence/Haas-ja-v1.0\n'
-            'Haas-ja-v1.0-GGUF (sakasegawa, Apache-2.0): https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF\n'
-            'punctuation-restoration-small (Horizon Labs, Apache-2.0; base mmBERT-small, MIT): '
+            'Haas-ja-v1.5 (Third Intelligence, Apache-2.0): https://huggingface.co/third-intelligence/Haas-ja-v1.5\n'
+            'Haas-ja-v1.5-GGUF (sakasegawa, Apache-2.0): https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF\n'
+            'Legacy comparison only: punctuation-restoration-small (Horizon Labs, Apache-2.0; base mmBERT-small, MIT): '
             'https://huggingface.co/Horizon-Labs/punctuation-restoration-small\n'
             'Python and wheel notices are also retained within python/ and each *.dist-info/licenses directory.\n')
         (stage / 'runtime.json').write_text(json.dumps({'version': 1, 'architecture': 'arm64',
@@ -124,8 +124,8 @@ def prepare(destination, cache):
         *[p for p in destination.glob('*.py') if p.is_file()],
     ])
     subprocess.run([str(destination / 'python/bin/python3.13'), '-I', '-B', '-c',
-                    'import numpy, onnxruntime, tokenizers, ctypes; '
-                    'assert ctypes.CDLL(__import__("sys").argv[1]).speech_api_version_major() == 4',
+                    'import numpy, ctypes; '
+                    'lib = ctypes.CDLL(__import__("sys").argv[1]); assert (lib.speech_api_version_major(), lib.speech_api_version_minor()) == (4, 8)',
                     str(destination / 'libspeech.4.dylib')], check=True)
 
 def sign_runtime(destination, identity):

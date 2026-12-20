@@ -50,9 +50,9 @@ class LocalHaasLicensesTests(unittest.TestCase):
 
         attribution = (LICENSES_DIR / "Haas-ja-ATTRIBUTION").read_text(encoding="utf-8")
         self.assertIn("Third Intelligence", attribution)
-        self.assertIn("https://huggingface.co/third-intelligence/Haas-ja-v1.0", attribution)
+        self.assertIn("https://huggingface.co/third-intelligence/Haas-ja-v1.5", attribution)
         self.assertIn("sakasegawa", attribution)
-        self.assertIn("https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF", attribution)
+        self.assertIn("https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF", attribution)
         self.assertIn("Haas-ja-LICENSE", attribution)
 
     def test_horizon_license_and_notice_preserve_mmbert_mit(self) -> None:
@@ -69,8 +69,8 @@ class LocalHaasLicensesTests(unittest.TestCase):
     def test_in_app_setup_card_attributes_third_intelligence_and_horizon(self) -> None:
         card = SETUP_CARD.read_text(encoding="utf-8")
         self.assertIn("Third Intelligence", card)
-        self.assertIn("https://huggingface.co/third-intelligence/Haas-ja-v1.0", card)
-        self.assertIn("https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF", card)
+        self.assertIn("https://huggingface.co/third-intelligence/Haas-ja-v1.5", card)
+        self.assertIn("https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF", card)
         self.assertIn("Horizon Labs", card)
         self.assertIn("https://huggingface.co/Horizon-Labs/punctuation-restoration-small", card)
         self.assertIn("Apache-2.0", card)
@@ -79,7 +79,7 @@ class LocalHaasLicensesTests(unittest.TestCase):
     def test_readme_and_distribution_scripts_cover_haas_and_horizon_notices(self) -> None:
         readme = README.read_text(encoding="utf-8")
         self.assertIn("Third Intelligence", readme)
-        self.assertIn("https://huggingface.co/third-intelligence/Haas-ja-v1.0", readme)
+        self.assertIn("https://huggingface.co/third-intelligence/Haas-ja-v1.5", readme)
         self.assertIn("mmBERT-small", readme)
 
         runtime_script = PREPARE_RUNTIME.read_text(encoding="utf-8")

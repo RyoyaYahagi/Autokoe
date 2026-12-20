@@ -1,7 +1,7 @@
 <div align="center">
   <img src="VoiceInk/Assets.xcassets/AppIcon.appiconset/256-mac.png" width="128" height="128" alt="Autokoe icon" />
   <h1>Autokoe</h1>
-  <p>macOS 向けの完全ローカル日本語音声入力アプリ（HaaS-ja / Horizon / ルールベース AutoLearn 搭載）</p>
+  <p>macOS 向けの完全ローカル日本語音声入力アプリ（HaaS-ja v1.5 / ルールベース AutoLearn 搭載）</p>
 </div>
 
 Autokoe は [Beingpax/VoiceInk](https://github.com/Beingpax/VoiceInk)（Prakash Joshi 氏作）を由来とする **GNU GPL-3.0** ライセンスの派生アプリケーションです。クラウド依存機能をすべて取り除き、日本語音声入力とローカル辞書学習に特化して簡素化しています。
@@ -15,7 +15,7 @@ Autokoe は [Beingpax/VoiceInk](https://github.com/Beingpax/VoiceInk)（Prakash 
 ## 主な機能
 
 - **HaaS-ja (`haas-ja`)**: 日本語向けローカル音声認識モデルによる高精度な文字起こし
-- **Horizon**: ローカル句読点復元モデル（`punctuation-restoration-small`）による自然な句読点付与
+- **句読点**: HaaS-ja v1.5の標準出力を使用。Horizonモデルは現行候補ではダウンロードしません。
 - **ルールベース AutoLearn**: 音声入力後の手動修正から置換候補をローカルで自動学習
 - **History**: 文字起こし履歴の検索・再利用・CSV エクスポート・自動クリーンアップ
 - **Dictionary**: 専門用語登録・単語置換ルール・自動バックアップ・JSON エクスポート（`Autokoe_Dictionary.json`）
@@ -31,7 +31,7 @@ Autokoe の保存先は `~/Library/Application Support/com.ryoyayahagi.Autokoe/`
 | 録音データ (`Recordings/`) | `~/Library/Application Support/com.ryoyayahagi.VoiceInk/Recordings/` | `~/Library/Application Support/com.ryoyayahagi.Autokoe/Recordings/` |
 | 辞書バックアップ (`DictionaryBackups/`) | `~/Library/Application Support/com.ryoyayahagi.VoiceInk/DictionaryBackups/` | `~/Library/Application Support/com.ryoyayahagi.Autokoe/DictionaryBackups/` |
 | AutoLearn キュー・提案 (`auto-learn-*.json`) | `~/Library/Application Support/com.ryoyayahagi.VoiceInk/auto-learn-*.json` | `~/Library/Application Support/com.ryoyayahagi.Autokoe/auto-learn-*.json` |
-| ダウンロード済みモデル (`LocalHaas/`, 約 1.4GB) | `~/Library/Application Support/com.ryoyayahagi.VoiceInk/LocalHaas/` | `~/Library/Application Support/com.ryoyayahagi.Autokoe/LocalHaas/` |
+| ダウンロード済みモデル (`LocalHaas/`、旧版データがあれば保持) | `~/Library/Application Support/com.ryoyayahagi.VoiceInk/LocalHaas/` | `~/Library/Application Support/com.ryoyayahagi.Autokoe/LocalHaas/` |
 | カスタム効果音 (`CustomSounds/`) | `~/Library/Application Support/VoiceInk/CustomSounds/` | `~/Library/Application Support/com.ryoyayahagi.Autokoe/CustomSounds/` |
 | 設定 (`UserDefaults`) | `com.ryoyayahagi.VoiceInk` / `com.prakashjoshipax.VoiceInk` | 現在の Bundle ID（既存キーは上書きしません） |
 
@@ -72,11 +72,11 @@ make test-offline
 ## ライセンスと帰属表記
 
 - **Autokoe 本体**: GNU General Public License v3.0（[LICENSE](LICENSE) および [NOTICE](NOTICE) を参照）。[Beingpax/VoiceInk](https://github.com/Beingpax/VoiceInk) からの派生著作物です。
-- **HaaS-ja (`Haas-ja-v1.0`)**: Apache License 2.0
-  - 元モデル: Third Intelligence（https://huggingface.co/third-intelligence/Haas-ja-v1.0）
-  - GGUF 量子化: sakasegawa（https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF）
+- **HaaS-ja (`Haas-ja-v1.5`)**: Apache License 2.0
+  - 元モデル: Third Intelligence（https://huggingface.co/third-intelligence/Haas-ja-v1.5）
+  - GGUF 量子化: sakasegawa（https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF）
   - 帰属・ライセンス原文: `runtime/local-haas/licenses/Haas-ja-LICENSE`, `runtime/local-haas/licenses/Haas-ja-ATTRIBUTION`
-- **Horizon (`punctuation-restoration-small`)**: Apache License 2.0（ベースモデル `mmBERT-small` は MIT License）
+- **旧版・比較用 Horizon (`punctuation-restoration-small`)**: Apache License 2.0（ベースモデル `mmBERT-small` は MIT License）
   - 提供元: Horizon Labs（https://huggingface.co/Horizon-Labs/punctuation-restoration-small）
   - ライセンス・NOTICE 原文: `runtime/local-haas/licenses/Horizon-LICENSE`, `runtime/local-haas/licenses/Horizon-NOTICE`
 - **speech**: MIT License（`runtime/local-haas/licenses/speech-LICENSE`）
