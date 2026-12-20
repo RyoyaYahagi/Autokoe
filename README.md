@@ -15,7 +15,7 @@ Autokoe は [Beingpax/VoiceInk](https://github.com/Beingpax/VoiceInk)（Prakash 
 ## 主な機能
 
 - **HaaS-ja (`haas-ja`)**: 日本語向けローカル音声認識モデルによる高精度な文字起こし
-- **句読点**: HaaS-ja v1.5の標準出力を使用。Horizonモデルは現行候補ではダウンロードしません。
+- **句読点**: HaaS-ja v1.5の標準出力を使用します。
 - **ルールベース AutoLearn**: 音声入力後の手動修正から置換候補をローカルで自動学習
 - **History**: 文字起こし履歴の検索・再利用・CSV エクスポート・自動クリーンアップ
 - **Dictionary**: 専門用語登録・単語置換ルール・自動バックアップ・JSON エクスポート（`Autokoe_Dictionary.json`）
@@ -76,7 +76,4 @@ make test-offline
   - 元モデル: Third Intelligence（https://huggingface.co/third-intelligence/Haas-ja-v1.5）
   - GGUF 量子化: sakasegawa（https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF）
   - 帰属・ライセンス原文: `runtime/local-haas/licenses/Haas-ja-LICENSE`, `runtime/local-haas/licenses/Haas-ja-ATTRIBUTION`
-- **旧版・比較用 Horizon (`punctuation-restoration-small`)**: Apache License 2.0（ベースモデル `mmBERT-small` は MIT License）
-  - 提供元: Horizon Labs（https://huggingface.co/Horizon-Labs/punctuation-restoration-small）
-  - ライセンス・NOTICE 原文: `runtime/local-haas/licenses/Horizon-LICENSE`, `runtime/local-haas/licenses/Horizon-NOTICE`
 - **speech**: MIT License（`runtime/local-haas/licenses/speech-LICENSE`）

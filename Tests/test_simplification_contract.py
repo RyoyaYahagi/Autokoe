@@ -116,13 +116,10 @@ class SimplificationContractTests(unittest.TestCase):
         required_paths = [
             REPO_ROOT / "LICENSE",
             REPO_ROOT / "runtime" / "local-haas" / "transcribe.py",
-            REPO_ROOT / "runtime" / "local-haas" / "horizon_punctuation.py",
             REPO_ROOT / "runtime" / "local-haas" / "models.json",
             REPO_ROOT / "runtime" / "local-haas" / "licenses" / "sources.json",
             REPO_ROOT / "runtime" / "local-haas" / "licenses" / "Haas-ja-LICENSE",
             REPO_ROOT / "runtime" / "local-haas" / "licenses" / "Haas-ja-ATTRIBUTION",
-            REPO_ROOT / "runtime" / "local-haas" / "licenses" / "Horizon-LICENSE",
-            REPO_ROOT / "runtime" / "local-haas" / "licenses" / "Horizon-NOTICE",
             VOICEINK_DIR / "Features" / "ModelLibrary" / "Components" / "LocalHaasSetupCard.swift",
             VOICEINK_DIR / "Features" / "Dictionary" / "AutoLearn" / "AutoLearnLocalReviewer.swift",
             VOICEINK_DIR / "Features" / "History" / "Views" / "HistoryView.swift",

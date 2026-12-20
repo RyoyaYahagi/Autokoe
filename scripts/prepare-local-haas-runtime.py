@@ -92,8 +92,7 @@ def prepare(destination, cache):
         for p in stage.rglob('__pycache__'):
             shutil.rmtree(p)
         for pattern in ['python/lib/python3.13/test', 'python/lib/python3.13/site-packages/pip',
-                        'python/include', 'python/lib/pkgconfig',
-                        'python/lib/python3.13/site-packages/onnxruntime/datasets']:
+                        'python/include', 'python/lib/pkgconfig']:
             shutil.rmtree(stage / pattern, ignore_errors=True)
         # All Python console scripts contain the staging prefix. Only the interpreter is used.
         for p in (stage / 'python/bin').iterdir():
@@ -111,8 +110,6 @@ def prepare(destination, cache):
             'CPython standalone 20261110: https://github.com/astral-sh/python-build-standalone/releases/tag/20261110\n'
             'Haas-ja-v1.5 (Third Intelligence, Apache-2.0): https://huggingface.co/third-intelligence/Haas-ja-v1.5\n'
             'Haas-ja-v1.5-GGUF (sakasegawa, Apache-2.0): https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF\n'
-            'Legacy comparison only: punctuation-restoration-small (Horizon Labs, Apache-2.0; base mmBERT-small, MIT): '
-            'https://huggingface.co/Horizon-Labs/punctuation-restoration-small\n'
             'Python and wheel notices are also retained within python/ and each *.dist-info/licenses directory.\n')
         (stage / 'runtime.json').write_text(json.dumps({'version': 1, 'architecture': 'arm64',
             'fingerprint': fingerprint, 'assets': ASSETS}, indent=2))
