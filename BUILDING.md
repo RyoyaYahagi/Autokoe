@@ -16,7 +16,7 @@ make local
 open ~/Downloads/Autokoe.app
 ```
 
-`make local` runs `make setup` (`scripts/prepare-local-haas-runtime.py`) to prepare the bundled Apple Silicon HaaS/Horizon runtime in `.local-haas-build/LocalHaas`, builds Release in `.local-build`, and copies `Autokoe.app` to `~/Downloads`.
+`make local` runs `make setup` (`scripts/prepare-local-haas-runtime.py`) to prepare the bundled Apple Silicon HaaS v1.5 runtime in `.local-haas-build/LocalHaas`, builds Release in `.local-build`, and copies `Autokoe.app` to `~/Downloads`.
 
 It uses `LocalBuild.xcconfig`, `VoiceInk/VoiceInk.local.entitlements`, and the `LOCAL_BUILD` Swift flag. Without an override, it signs with automatic `Apple Development` signing and requires a valid identity; there is no automatic fallback to ad-hoc signing.
 
@@ -53,7 +53,7 @@ For full signing, notarization, Gatekeeper verification, GPLv3 Corresponding Sou
 ## Other Commands
 
 - `make check` — verify required tools
-- `make setup` — prepare the bundled local HaaS/Horizon runtime
+- `make setup` — prepare the bundled local HaaS v1.5 runtime
 - `make build` — build the standard Debug configuration
 - `make dev` — build and launch `Autokoe Dev.app`
 - `make run` — launch `~/Downloads/Autokoe.app`, or the first app found in DerivedData

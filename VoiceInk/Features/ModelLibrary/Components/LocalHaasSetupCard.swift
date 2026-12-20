@@ -8,8 +8,8 @@ struct LocalHaasSetupCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("HaaS-ja + Horizon").font(.headline)
-            Text("このMacで音声認識と句読点補完を行います。初回に約655MBのモデルを取得します。取得後はインターネット接続がなくても使えます。")
+            Text("HaaS-ja v1.5").font(.headline)
+            Text("このMacで句読点付きの音声認識を行います。初回に約379MBのモデルを取得します。取得後はインターネット接続がなくても使えます。")
                 .font(.callout)
             if runtime.isDownloading {
                 ProgressView(value: Double(runtime.completedFiles), total: Double(max(1, runtime.totalFiles)))
@@ -43,12 +43,12 @@ struct LocalHaasSetupCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text("HaaS-ja (Apache-2.0):")
-                    Link("Third Intelligence", destination: URL(string: "https://huggingface.co/third-intelligence/Haas-ja-v1.0")!)
+                    Link("Third Intelligence", destination: URL(string: "https://huggingface.co/third-intelligence/Haas-ja-v1.5")!)
                     Text("/")
-                    Link("GGUF (sakasegawa)", destination: URL(string: "https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF")!)
+                    Link("GGUF (sakasegawa)", destination: URL(string: "https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF")!)
                 }
                 HStack(spacing: 6) {
-                    Text("Horizon (Apache-2.0 / mmBERT-small MIT):")
+                    Text("旧版・比較用 Horizon (Apache-2.0 / mmBERT-small MIT):")
                     Link("Horizon Labs", destination: URL(string: "https://huggingface.co/Horizon-Labs/punctuation-restoration-small")!)
                 }
             }

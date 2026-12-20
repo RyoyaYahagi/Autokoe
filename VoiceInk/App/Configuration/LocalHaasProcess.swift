@@ -211,7 +211,6 @@ private final class LocalHaasWorkerSession: @unchecked Sendable {
             "--models", modelsURL.path,
             "--worker",
             "--idle-timeout", "\(idleTimeoutSeconds)",
-            "--eager-horizon",
             "--warmup", "1",
         ]
         process.environment = LocalHaasProcess.sanitizedEnvironment

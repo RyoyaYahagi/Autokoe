@@ -14,9 +14,9 @@ Modification Notice (GPL-3.0 Section 5(a)):
   from legacy VoiceInk local data.
 
 Bundled Models & Runtime Licenses:
-- Haas-ja-v1.0 (Apache-2.0)
-  Original model by Third Intelligence (https://huggingface.co/third-intelligence/Haas-ja-v1.0).
-  GGUF quantization by sakasegawa (https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF).
+- Haas-ja-v1.5 (Apache-2.0)
+  Original model by Third Intelligence (https://huggingface.co/third-intelligence/Haas-ja-v1.5).
+  GGUF quantization by sakasegawa (https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF).
   See runtime/local-haas/licenses/Haas-ja-LICENSE and runtime/local-haas/licenses/Haas-ja-ATTRIBUTION.
 
 - Horizon punctuation-restoration-small (Apache-2.0, includes mmBERT-small under MIT)

@@ -1,12 +1,12 @@
 [
   {
     "file": "speech-LICENSE",
-    "url": "https://raw.githubusercontent.com/nyosegawa/speech.cpp/06590811a90041f935a470ba0e2b85346d2fc041/LICENSE",
+    "url": "https://raw.githubusercontent.com/nyosegawa/speech.cpp/f1e4765a8d2d4c73f5393df331561af8be32b3f4/LICENSE",
     "sha256": "688f8aca0abe167966d277ed00bd594a5a51b028a4fbc1516ff9de7ef05c521a"
   },
   {
     "file": "Haas-ja-LICENSE",
-    "url": "https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF/resolve/6b965d5007ba780585de51549d57a8c1c0d67c7e/LICENSE",
+    "url": "https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF/resolve/ddee7137f2df76c246607664c136d2a29aba30a2/LICENSE",
     "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
   },
   {

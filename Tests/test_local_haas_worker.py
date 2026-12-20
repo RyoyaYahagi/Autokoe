@@ -357,7 +357,7 @@ SUBPROCESS_HARNESS = textwrap.dedent(
 
 
 class TranscribeWorkerTests(unittest.TestCase):
-    def _spawn(self, state_file: Path, responses: list[str], cli_args: list[str], env_extra: dict[str, str] | None = None):
+    def _spawn(self, state_file: Path, responses: list[str], cli_args: list[str], env_extra: dict[str, str] | None = None, *, comparison_horizon=True):
         env = os.environ.copy()
         if env_extra:
             env.update(env_extra)
@@ -370,6 +370,7 @@ class TranscribeWorkerTests(unittest.TestCase):
                 str(state_file),
                 json.dumps(responses, ensure_ascii=False),
                 *cli_args,
+                *(['--comparison-horizon'] if comparison_horizon else []),
             ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -388,6 +389,27 @@ class TranscribeWorkerTests(unittest.TestCase):
                     stream.close()
                 except OSError:
                     pass
+
+    def test_native_default_never_loads_horizon_even_if_available(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fake_horizon_dir(root)
+            wav = root / 'native.wav'
+            write_pcm16_wav(wav)
+            state = root / 'state.json'
+            text = 'ええと、今日は晴れですね？'
+            for flags in (['--audio', str(wav)], ['--worker', '--eager-horizon']):
+                proc = self._spawn(state, [text], ['--models', str(root), *flags],
+                    env_extra={'VOICEINK_TEST_FAIL_PUNCTUATOR': '1'}, comparison_horizon=False)
+                try:
+                    request = json.dumps({'audio': str(wav)}) + '\n' if '--worker' in flags else None
+                    stdout, stderr = proc.communicate(input=request, timeout=5)
+                    self.assertEqual(proc.returncode, 0, stderr)
+                    self.assertEqual(json.loads(stdout), {'text': text, 'punctuation': 'unchanged'})
+                    counts = json.loads(state.read_text())
+                    self.assertEqual(counts['punctuator_init'], 0)
+                finally:
+                    self._cleanup_proc(proc)
 
     def test_empty_output_skips_punctuator_in_oneshot_mode(self):
         with tempfile.TemporaryDirectory() as tmp:

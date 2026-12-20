@@ -14,10 +14,10 @@ enum LocalHaasError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .runtimeMissing: return "HaaSの実行環境がアプリに含まれていません。アプリを再インストールしてください。"
-        case .modelsMissing: return "HaaSとHorizonのモデルをダウンロードしてください。"
+        case .modelsMissing: return "HaaS-ja v1.5のモデルをダウンロードしてください。"
         case .invalidDownload(let name): return "モデルの検証に失敗しました（\(name)）。再試行してください。"
         case .workerFailed: return "ローカル音声認識に失敗しました。音声ファイルとモデルを確認してください。"
-        case .insufficientSpace: return "モデルの導入には約1.4GBの空き容量が必要です。"
+        case .insufficientSpace: return "モデルの導入には約760MBの空き容量が必要です。"
         case .partialTranscriptionFailed(_, let completed, let total, _):
             if total > 0 {
                 return "文字起こしが途中で失敗しました（\(completed)/\(total)チャンク完了）。途中までの結果を履歴に保存しました。"

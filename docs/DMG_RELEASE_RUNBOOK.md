@@ -114,7 +114,7 @@ hdiutil detach "$MOUNT_POINT"
 ### 初回モデル DL スモークテスト
 
 1. マウントした DMG から `Autokoe.app` を `/Applications` へコピーし、初回起動する（テスト時は既存の `~/Library/Application Support/com.ryoyayahagi.Autokoe/LocalHaas/models` を一時退避するとクリーンな初回状態を再現可能）。
-2. オンボーディングまたは設定画面の「ローカル文字起こし」からモデル（HaaS-ja + Horizon、約 655MB）をダウンロードし、完了・SHA 検証が通ることを確認する。
+2. オンボーディングまたは設定画面の「ローカル文字起こし」からモデル（HaaS-ja v1.5、約 379MB）をダウンロードし、完了・SHA 検証が通ることを確認する。
 3. 権限（マイク・アクセシビリティ）付与後、短い日本語発話で録音 → 文字起こし → 貼り付けまで正常に完了することを確認する。
 
 ### GitHub Releases 更新フロー

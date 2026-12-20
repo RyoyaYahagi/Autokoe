@@ -67,11 +67,7 @@ struct TranscriptionOutputFilter {
         if resolvedIsEnabled, !resolvedFillers.isEmpty {
             let plan = fillerPlanCache.plan(for: resolvedFillers) { buildFillerPlan(for: $0) }
             for regex in plan.nonSpacedRegexes {
-                filteredText = regex.stringByReplacingMatches(
-                    in: filteredText,
-                    range: NSRange(filteredText.startIndex..., in: filteredText),
-                    withTemplate: ""
-                )
+                filteredText = Self.removeNonSpacedFillers(regex, from: filteredText)
             }
             filteredText = FillerWordCleanup.remove(
                 from: filteredText,
@@ -92,6 +88,27 @@ struct TranscriptionOutputFilter {
         filteredText = filteredText.trimmingCharacters(in: .whitespacesAndNewlines)
 
         return filteredText
+    }
+
+    /// Preserve a closed, single-line citation or bracketed literal, even if its entire
+    /// content happens to match a configured filler. Unclosed delimiters keep prior behavior.
+    private static let protectedLiteralRegex = try? NSRegularExpression(
+        pattern: #"(?:「[^」\r\n]*」|『[^』\r\n]*』|【[^】\r\n]*】|（[^）\r\n]*）|\([^()\r\n]*\)|“[^”\r\n]*”|"[^"\r\n]*")"#
+    )
+
+    private static func removeNonSpacedFillers(_ regex: NSRegularExpression, from text: String) -> String {
+        let fullRange = NSRange(text.startIndex..., in: text)
+        let matches = regex.matches(in: text, range: fullRange)
+        guard !matches.isEmpty else { return text }
+        let protected = protectedLiteralRegex?.matches(in: text, range: fullRange).map(\.range) ?? []
+
+        // Work backward so UTF-16 offsets still point to the original matches.
+        let result = NSMutableString(string: text)
+        for match in matches.reversed()
+        where !protected.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) {
+            result.replaceCharacters(in: match.range, with: "")
+        }
+        return result as String
     }
 
     private static func buildFillerPlan(for fillers: [String]) -> PreparedFillerPlan {

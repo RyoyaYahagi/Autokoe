@@ -204,7 +204,7 @@ class AutokoeRebrandContractTests(unittest.TestCase):
             "Beingpax/VoiceInk",
             "GPL-3.0",
             "Third Intelligence",
-            "https://huggingface.co/third-intelligence/Haas-ja-v1.0",
+            "https://huggingface.co/third-intelligence/Haas-ja-v1.5",
             "Horizon",
             "mmBERT-small",
             "AutoLearn",
